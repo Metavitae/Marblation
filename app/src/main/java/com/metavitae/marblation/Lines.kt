@@ -159,8 +159,29 @@ object Lines {
     val neonMisEn = arrayOf("Pausing!", "Play it again!", "Go back! I missed it!", "Who's ejecting?!", "Is it recording? I'm not ready!", "Skip what? The race?", "Nobody touch the antenna!", "Who's tracking him? Is he in trouble?", "Who made me a mixtape? I'm touched.", "Again? We just did that!")
     val neonMisEs = arrayOf("¡Pausando!", "¡Pásele, pásele!", "¡Rebobina, que no vi!", "¿A quién expulsan?", "¡Aquí traigo, aquí traigo!", "¡Esa maquinita se me tragó las monedas!", "¡Muévele a la antena, que se ve con rayas!", "¿Dónde dejé el control? ¡Siempre se pierde!", "¡Ya casi la agarro, ya casi!", "¿Cinta? ¡Se enredó! ¡Un lápiz, un lápiz!")
 
+    /** The national days: Chuy's English misreadings (CC's; English only, the Spanish waits to be written Spanish-first). */
+    val mxMisEn = arrayOf("Who's shooting rockets? Get down!", "Where's the candy? I want candy!", "Somebody's going to sing? Not me!", "Is it lunch already?", "A grasshopper's racing? Since when?", "A painted dragon? I need a sit-down.", "Is that a cowboy? Where's his horse?", "Did I win? Do I shout?", "Soup? In a race?", "Who's shouting? Oh. It's me.")
+    val caMisEn = arrayOf("Is it syrup time?", "A moose? Indoors?", "Who's fighting? Is it hockey?", "Fries with gravy? I'm in!", "Can you? Can I what?", "He's building a dam? Now?", "Who are you calling loony?", "A hat? It's not even cold!", "He lives in there?", "Sticky! Everything's sticky!")
+    val usMisEn = arrayOf("Free? Everything's free?", "Ears! Cover your ears!", "With mustard, please!", "Is there dessert?", "Don't touch the sparkly end!", "A bird? Where?", "Did he stick a feather in his cap?", "I'll have two!", "Ooooh! Aaaah!", "I see stars, Walt!")
+
     fun bank(es: Boolean, spicy: Boolean, theme: com.metavitae.marblation.engine.Theme = com.metavitae.marblation.engine.Theme.PUB): Bank {
         val b = if (es) (if (spicy) ES_SPICY else ES) else (if (spicy) EN_SPICY else EN)
+        val none = arrayOf<L>(); val noBicker = arrayOf<Array<L>>()
+        when (theme) {
+            com.metavitae.marblation.engine.Theme.MEXICO -> return if (es) b.copy(toast = arrayOf(c("¡Viva México!"), w("¡Viva!")), lastOrders = arrayOf(w("¡Última vuelta!")), mugs = none, bicker = noBicker, sneeze = "")
+                else b.copy(toast = arrayOf(c("¡Viva México!"), w("¡Viva!")), lastOrders = arrayOf(w("Last lap!"), c("¡Ándale, ándale!")), sneeze = "Cohete!",
+                    mugs = arrayOf(c("THEY'RE LOTERÍA CARDS! THE MARBLES ARE CARDS!"), m("La Lotería. Everyone's a card for a moment.")),
+                    bicker = arrayOf(arrayOf(w("Are tamales breakfast or dinner?"), c("Both, Walt. And second dinner.")), arrayOf(c("Can I break the piñata?"), w("After the race, Chuy.")), arrayOf(w("Who's doing the Grito tonight?"), c("Me. I've been practising since June."))))
+            com.metavitae.marblation.engine.Theme.CANADA -> return if (es) b.copy(toast = none, lastOrders = arrayOf(w("¡Última vuelta!")), mugs = none, bicker = noBicker, sneeze = "")
+                else b.copy(toast = arrayOf(c("Happy Canada Day!"), w("Cheers, everybody!")), lastOrders = arrayOf(w("Last lap!"), c("Skates on!")), sneeze = "Slapshot!",
+                    mugs = arrayOf(c("THEY'RE GLOWING! NORTHERN LIGHTS!"), m("The aurora. Free of charge.")),
+                    bicker = arrayOf(arrayOf(w("Is poutine a meal or a snack?"), c("It's a lifestyle, Walt.")), arrayOf(c("Why is everyone here so polite?"), w("Sorry, what?")), arrayOf(w("Could a moose win this race?"), c("A moose wins every race. Nobody argues with a moose."))))
+            com.metavitae.marblation.engine.Theme.USA -> return if (es) b.copy(toast = none, lastOrders = arrayOf(w("¡Última vuelta!")), mugs = none, bicker = noBicker, sneeze = "")
+                else b.copy(toast = arrayOf(c("Happy Fourth of July!"), w("Let's hear it!")), lastOrders = arrayOf(w("Final lap!"), c("Light the fuse!")), sneeze = "Liftoff!",
+                    mugs = arrayOf(c("FIREWORKS! THEY TURNED INTO FIREWORKS!"), m("Every marble gets its own little show.")),
+                    bicker = arrayOf(arrayOf(w("A hot dog: sandwich or not?"), c("Don't start that again.")), arrayOf(c("How many fireworks is too many?"), w("We'll find out tonight, Chuy.")), arrayOf(w("Apple pie or cheeseburger?"), c("Cheeseburger, then pie. I'm not a monster."))))
+            else -> {}
+        }
         if (theme != com.metavitae.marblation.engine.Theme.NEON) return b
         // the neon era's own rituals and moments; the Spanish keeps only what was written Spanish-first
         return if (es) b.copy(toast = arrayOf(c("¡La ola!"), w("¡La ola!")), lastOrders = arrayOf(w("¡Última vuelta!")), mugs = arrayOf(), bicker = arrayOf(), sneeze = "")
@@ -170,5 +191,8 @@ object Lines {
     }
     fun misread(es: Boolean, spicy: Boolean, theme: com.metavitae.marblation.engine.Theme = com.metavitae.marblation.engine.Theme.PUB) =
         if (theme == com.metavitae.marblation.engine.Theme.NEON) (if (es) neonMisEs else neonMisEn)
+        else if (theme == com.metavitae.marblation.engine.Theme.MEXICO) (if (es) arrayOf() else mxMisEn)
+        else if (theme == com.metavitae.marblation.engine.Theme.CANADA) (if (es) arrayOf() else caMisEn)
+        else if (theme == com.metavitae.marblation.engine.Theme.USA) (if (es) arrayOf() else usMisEn)
         else if (es) (if (spicy) misreadEsSpicy else misreadEs) else (if (spicy) misreadEnSpicy else misreadEn)
 }

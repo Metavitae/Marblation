@@ -114,8 +114,11 @@ class Talk(ctx: Context, private val es: Boolean, private val spicy: Boolean, th
         val places = r.placesAt(t)
         if (!shellDone && t > 3.5f) {
             shellDone = true
-            seq(bank.shell, false) { fill(it, places) }
-            say(Lines.Who.MAC, fill(bank.shellClose, places))
+            // no misreadings yet in this language for this theme: skip the "Who's on First?" bit
+            if (mis.size >= 10) {
+                seq(bank.shell, false) { fill(it, places) }
+                say(Lines.Who.MAC, fill(bank.shellClose, places))
+            }
         }
         while (nextEvent < r.events.size && r.events[nextEvent].t <= t) {
             val e = r.events[nextEvent++]

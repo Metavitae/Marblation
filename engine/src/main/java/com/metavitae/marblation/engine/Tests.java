@@ -121,6 +121,9 @@ public class Tests {
         boolean sameCls = true; for (int k = 0; k < 10; k++) sameCls &= pubF[k].cls == neonF[k].cls;
         check("the neon theme has its own ten names and the same race rules", sameCls && neonF[0].nameEn.equals("Pause") && neonF[0].nameEs.equals("Pausa") && java.util.Arrays.equals(new Race(new Route(bar(9)), pubF, 9).order, new Race(new Route(bar(9)), neonF, 9).order), "");
 
+        boolean allThemes = true; for (Theme th : Theme.values()) { String[] e1 = th.names(false); allThemes &= e1.length == 10 && new java.util.HashSet<>(java.util.Arrays.asList(e1)).size() == 10; for (Piece pc : Piece.values()) allThemes &= !th.piece(pc, false).isEmpty() && !th.piece(pc, true).isEmpty(); }
+        check("every theme has ten different marble names and a name for every piece", allThemes, Theme.values().length + " themes");
+
         // 3. classes: at least 2 of each, every night
         boolean split = true;
         for (long sd = 0; sd < 300; sd++) { int[] n = new int[3]; for (Marble m : Marble.field(sd)) n[m.cls.ordinal()]++; split &= n[0] >= 2 && n[1] >= 2 && n[2] >= 2; }

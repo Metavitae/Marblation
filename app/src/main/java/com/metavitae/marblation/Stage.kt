@@ -23,12 +23,15 @@ class Stage {
     private class Look3(val rail: FloatArray, val railGlow: FloatArray, val floor: FloatArray, val floorEm: FloatArray, val step: FloatArray, val water: FloatArray, val chute: FloatArray, val spark: FloatArray, val foam: FloatArray, val barrel: FloatArray)
     private var L = pubLook()
     private fun pubLook() = Look3(Pal.brass, Pal.brassGlow, GLASS, floatArrayOf(0.1f, 0.05f, 0.02f), Pal.darkWood, Pal.beer, Pal.pink, Pal.beer, Pal.foam, Pal.wood)
+    private fun mexicoLook() = Look3(Pal.brass, Pal.brassGlow, GLASS_MX, floatArrayOf(0.03f, 0.1f, 0.05f), TERRACOTTA, AGUA, MX_PINK, MX_YELLOW, Pal.foam, Pal.wood)
+    private fun canadaLook() = Look3(CHROME, floatArrayOf(0.02f, 0.04f, 0.06f), ICE, floatArrayOf(0.04f, 0.07f, 0.1f), CA_RED, SYRUP, CA_RED, Pal.white, Pal.white, Pal.wood)
+    private fun usaLook() = Look3(CHROME, floatArrayOf(0.02f, 0.03f, 0.06f), GLASS_US, floatArrayOf(0.03f, 0.05f, 0.12f), US_RED, ROOTBEER, US_RED, FW_GOLD, Pal.foam, Pal.wood)
     private fun neonLook() = Look3(CHROME, floatArrayOf(0f, 0.16f, 0.22f), NEON_GLASS, floatArrayOf(0.22f, 0.04f, 0.28f), INK, NEON_CYAN, NEON_PINK, NEON_PINK, NEON_CYAN, INK)
     /** Glowing colours (neon tubes) and how strongly they glow. */
     private val glowOf = HashMap<FloatArray, FloatArray>()
     fun setTheme(t: com.metavitae.marblation.engine.Theme) {
         theme = t
-        L = if (t == com.metavitae.marblation.engine.Theme.NEON) neonLook() else pubLook()
+        L = when (t) { com.metavitae.marblation.engine.Theme.NEON -> neonLook(); com.metavitae.marblation.engine.Theme.MEXICO -> mexicoLook(); com.metavitae.marblation.engine.Theme.CANADA -> canadaLook(); com.metavitae.marblation.engine.Theme.USA -> usaLook(); else -> pubLook() }
         for (p in Piece.values()) pieceMesh[p] = buildPiece(p)
         builtFor = null
     }
@@ -39,6 +42,18 @@ class Stage {
     private lateinit var chute: List<Pair<Solid, FloatArray>>
     private lateinit var rod: Solid
     private lateinit var cube: Solid; private lateinit var glowStick: Solid
+    private lateinit var leaf: Solid; private lateinit var star: Solid; private lateinit var puck: Solid
+    private lateinit var sombrero: List<Pair<Solid, FloatArray>>; private lateinit var maraca: List<Pair<Solid, FloatArray>>; private lateinit var chili: List<Pair<Solid, FloatArray>>
+    private lateinit var pinata: List<Pair<Solid, FloatArray>>; private lateinit var balloon: List<Pair<Solid, FloatArray>>; private lateinit var hotdog: List<Pair<Solid, FloatArray>>
+    /** A cone from a base circle at a to a tip (spikes, rockets, agave leaves). */
+    private fun spike(b: Builder, a: FloatArray, tip: FloatArray, r: Float, n: Int = 8) {
+        val ax = Builder.norm(floatArrayOf(tip[0] - a[0], tip[1] - a[1], tip[2] - a[2]))
+        val up = if (kotlin.math.abs(ax[1]) < 0.9f) floatArrayOf(0f, 1f, 0f) else floatArrayOf(1f, 0f, 0f)
+        val u = Builder.norm(Builder.cross(ax, up)); val v = Builder.cross(ax, u)
+        for (i in 0 until n) { val t0 = 2 * PI.toFloat() * i / n; val t1 = 2 * PI.toFloat() * (i + 1) / n
+            fun q(t: Float) = floatArrayOf(a[0] + r * (cos(t) * u[0] + sin(t) * v[0]), a[1] + r * (cos(t) * u[1] + sin(t) * v[1]), a[2] + r * (cos(t) * u[2] + sin(t) * v[2]))
+            b.tri(q(t0), tip, q(t1)); b.tri(q(t1), a, q(t0)) }
+    }
     private lateinit var cassette: List<Pair<Solid, FloatArray>>; private lateinit var floppy: List<Pair<Solid, FloatArray>>
     private lateinit var gateBar: Solid; private lateinit var startLine: Solid; private lateinit var startDark: Solid
     private lateinit var cork: Solid; private lateinit var dart: List<Pair<Solid, FloatArray>>
@@ -61,6 +76,11 @@ class Stage {
     /** Each connector's stretch of the path (kind, first point, last point), for its own show. */
     private var spans: List<Triple<Route.Seg, Int, Int>> = emptyList()
     private lateinit var flag: Solid; private lateinit var wing: Solid; private lateinit var arrow: Solid
+    private fun buntingFor(): Array<FloatArray> = when (theme) {
+        com.metavitae.marblation.engine.Theme.MEXICO -> arrayOf(MX_PINK, MX_YELLOW, MX_GREEN, MX_BLUE, MX_ORANGE)
+        com.metavitae.marblation.engine.Theme.CANADA -> arrayOf(CA_RED, Pal.white)
+        com.metavitae.marblation.engine.Theme.USA -> arrayOf(US_RED, Pal.white, US_BLUE)
+        else -> bunting }
     private val bunting = arrayOf(Pal.glassRed, Pal.foam, floatArrayOf(0.2f, 0.45f, 0.9f), Pal.beer, Pal.glassGreen)
     // the current route's connector meshes, by kind
     private var conn: List<Triple<Solid, FloatArray, Float>> = emptyList()
@@ -70,8 +90,23 @@ class Stage {
     fun init(withCamera: Boolean = false) {
         shade.init(withCamera)
 
-        shade.metals = setOf(Pal.brass, CHROME); shade.glasses = setOf(GLASS, Pal.water, NEON_GLASS); shade.woods = setOf(Pal.wood, Pal.darkWood)
-        for (c in listOf(NEON_PINK, NEON_CYAN, NEON_ORANGE, NEON_GREEN)) glowOf[c] = floatArrayOf(c[0] * 0.9f, c[1] * 0.9f, c[2] * 0.9f)
+        shade.metals = setOf(Pal.brass, CHROME, BRONZE); shade.glasses = setOf(GLASS, Pal.water, NEON_GLASS, GLASS_MX, AMBER, AGUA_GLASS, ICE, SYRUP_GLASS, GLASS_US, ROOTBEER_GLASS); shade.woods = setOf(Pal.wood, Pal.darkWood, TERRACOTTA)
+        for (c in listOf(NEON_PINK, NEON_CYAN, NEON_ORANGE, NEON_GREEN, AURORA_G, AURORA_V, FW_GOLD, FW_RED, FW_BLUE)) glowOf[c] = floatArrayOf(c[0] * 0.9f, c[1] * 0.9f, c[2] * 0.9f)
+        leaf = Builder().apply { val pts = 22; for (i in 0 until pts) { val a0 = 2 * PI.toFloat() * i / pts; val a1 = 2 * PI.toFloat() * (i + 1) / pts
+            fun rr(a: Float) = 0.55f + 0.45f * kotlin.math.abs(sin(a * 5.5f)) * (if (sin(a) < -0.6f) 0.3f else 1f)
+            val p0 = floatArrayOf(rr(a0) * cos(a0), rr(a0) * sin(a0) + 0.2f, 0f); val p1 = floatArrayOf(rr(a1) * cos(a1), rr(a1) * sin(a1) + 0.2f, 0f); val o = floatArrayOf(0f, 0.2f, 0f)
+            tri(o, p0, p1); tri(o, p1, p0) }; rod(floatArrayOf(0f, -0.6f, 0f), floatArrayOf(0f, 0.1f, 0f), 0.05f, 4) }.build()
+        star = Builder().apply { for (i in 0 until 10) { val a0 = PI.toFloat() * i / 5 + PI.toFloat() / 2; val a1 = PI.toFloat() * (i + 1) / 5 + PI.toFloat() / 2
+            val r0 = if (i % 2 == 0) 1f else 0.42f; val r1 = if (i % 2 == 0) 0.42f else 1f
+            val p0 = floatArrayOf(r0 * cos(a0), r0 * sin(a0), 0f); val p1 = floatArrayOf(r1 * cos(a1), r1 * sin(a1), 0f); val o = floatArrayOf(0f, 0f, 0.15f); val o2 = floatArrayOf(0f, 0f, -0.15f)
+            tri(o, p0, p1); tri(o2, p1, p0) } }.build()
+        sombrero = listOf(Builder().apply { tube(1.6f, 1.6f, -0.05f, 0.05f, 24); tube(0.7f, 0.35f, 0.05f, 1.0f, 18) }.build() to MX_YELLOW, Builder().apply { tube(0.72f, 0.72f, 0.12f, 0.3f, 18, caps = false) }.build() to MX_RED)
+        maraca = listOf(Builder().apply { ball(0.6f, cy = 0.5f, sy = 1.2f) }.build() to MX_ORANGE, Builder().apply { rod(floatArrayOf(0f, -0.9f, 0f), floatArrayOf(0f, 0f, 0f), 0.12f, 6) }.build() to Pal.wood)
+        chili = listOf(Builder().apply { ball(0.45f, sy = 2.2f) }.build() to MX_RED, Builder().apply { rod(floatArrayOf(0f, 0.95f, 0f), floatArrayOf(0.15f, 1.3f, 0f), 0.1f, 5) }.build() to MX_GREEN)
+        pinata = listOf(Builder().apply { ball(0.7f) }.build() to MX_PINK, Builder().apply { for (k in 0 until 6) { val a = 2 * PI.toFloat() * k / 6; spike(this, floatArrayOf(0.5f * cos(a), 0.5f * sin(a), 0f), floatArrayOf(1.5f * cos(a), 1.5f * sin(a), 0f), 0.25f) } }.build() to MX_YELLOW)
+        puck = Builder().apply { tube(1f, 1f, -0.35f, 0.35f, 22) }.build()
+        balloon = listOf(Builder().apply { ball(0.8f, sy = 1.2f) }.build() to US_RED, Builder().apply { rod(floatArrayOf(0f, -0.95f, 0f), floatArrayOf(0.1f, -2.4f, 0f), 0.03f, 4) }.build() to Pal.white)
+        hotdog = listOf(Builder().apply { ball(0.45f, sy = 1f); }.build() to floatArrayOf(0.85f, 0.65f, 0.35f), Builder().apply { rod(floatArrayOf(-1.1f, 0.2f, 0f), floatArrayOf(1.1f, 0.2f, 0f), 0.22f, 10) }.build() to floatArrayOf(0.7f, 0.25f, 0.15f))
         for (p in Piece.values()) pieceMesh[p] = buildPiece(p)
         ball = Builder().apply { ball(1f) }.build()
         // the marbles' look (founder's pick, Nov 16): the class sets the material, the theme sets the paint
@@ -111,7 +146,77 @@ class Stage {
     }
 
     // ---------- pieces: the pub's artifacts, each in its own frame (x right, y up, z forward), metres ----------
-    private fun buildPiece(p: Piece): List<Pair<Solid, FloatArray>> = if (theme == com.metavitae.marblation.engine.Theme.NEON) buildNeon(p) else buildPub(p)
+    private fun buildPiece(p: Piece): List<Pair<Solid, FloatArray>> = when (theme) { com.metavitae.marblation.engine.Theme.NEON -> buildNeon(p); com.metavitae.marblation.engine.Theme.PUB -> buildPub(p); else -> buildNational(p) }
+
+    /**
+     * The national days (founder, Nov 16): Mexican Independence Day, Canada Day, US Independence Day. The same channel
+     * (rails and tinted glass in the day's colours) with each piece's own prop on it. Celebrating, never mocking.
+     */
+    private fun buildNational(p: Piece): List<Pair<Solid, FloatArray>> {
+        val parts = LinkedHashMap<FloatArray, Builder>()
+        fun b(c: FloatArray) = parts.getOrPut(c) { Builder() }
+        val path = p.path(); val n = path.size
+        val px = FloatArray(n) { path[it][0] }; val py = FloatArray(n) { path[it][1] }; val pz = FloatArray(n) { path[it][2] }
+        val cw = (if (p == Piece.START) Route.START_W else Route.WIDTH) / 2
+        if (p != Piece.PORTAL_IN && p != Piece.PORTAL_OUT) b(L.rail).rails(px, py, pz, 0, n - 1, cw, 0.006f, -0.005f)
+        b(L.floor).ribbon(px, py, pz, 0, n - 1, cw, -0.03f)
+        val sw = Route.START_W / 2 + 0.05f
+        fun bell(c: FloatArray, y: Float) { b(c).tube(0.065f, 0.02f, y - 0.11f, y, 16); b(c).ball(0.015f, cy = y - 0.12f) }
+        when (theme) {
+            com.metavitae.marblation.engine.Theme.MEXICO -> when (p) {
+                Piece.START -> { for (x in floatArrayOf(-sw, sw)) b(TERRACOTTA).rod(floatArrayOf(x, 0f, 0.02f), floatArrayOf(x, 0.5f, 0.02f), 0.012f, 8); b(Pal.white).rod(floatArrayOf(-sw, 0.49f, 0.02f), floatArrayOf(sw, 0.49f, 0.02f), 0.002f, 4)
+                    val cs = arrayOf(MX_PINK, MX_YELLOW, MX_GREEN, MX_BLUE, MX_ORANGE); var k = 0; var x = -sw + 0.04f; while (x < sw - 0.02f) { b(cs[k % 5]).box(x, 0.45f, 0.02f, 0.05f, 0.07f, 0.003f); x += 0.065f; k++ } }
+                Piece.MOTOR -> { b(TERRACOTTA).tube(0.015f, 0.015f, 0f, 0.6f, 8); b(MX_PINK).ball(0.06f, cy = 0.66f); for (k in 0 until 6) { val a = 2 * PI.toFloat() * k / 6; spike(b(if (k % 2 == 0) MX_YELLOW else MX_GREEN), floatArrayOf(0.04f * cos(a), 0.66f + 0.04f * sin(a), 0f), floatArrayOf(0.13f * cos(a), 0.66f + 0.13f * sin(a), 0f), 0.02f) } }
+                Piece.PORTAL_IN -> { b(AMBER).tube(0.07f, 0.07f, 0.02f, 0.22f, 18, cz = -0.18f); b(AMBER).tube(0.07f, 0.025f, 0.22f, 0.28f, 18, cz = -0.18f); b(AMBER).tube(0.025f, 0.025f, 0.28f, 0.34f, 12, cz = -0.18f); b(MX_RED).tube(0.028f, 0.028f, 0.34f, 0.37f, 12, cz = -0.18f); b(TERRACOTTA).box(0f, 0.004f, 0f, 0.24f, 0.008f, 0.24f) }
+                Piece.PORTAL_OUT -> { for (k in 0 until 9) { val a = 2 * PI.toFloat() * k / 9; spike(b(MX_GREEN), floatArrayOf(0.03f * cos(a), 0.0f, -0.12f + 0.03f * sin(a)), floatArrayOf(0.22f * cos(a), 0.3f + 0.08f * (k % 3), -0.12f + 0.22f * sin(a)), 0.025f, 6) }; b(TERRACOTTA).tube(0.06f, 0.07f, 0f, 0.04f, 14, cz = -0.12f) }
+                Piece.LAUNCHER -> { b(Pal.wood).rod(floatArrayOf(0.12f, 0f, -0.05f), floatArrayOf(0.12f, 0.35f, -0.05f), 0.006f, 5); b(MX_RED).tube(0.03f, 0.03f, 0.3f, 0.48f, 14, cx = 0.12f, cz = -0.05f); spike(b(MX_YELLOW), floatArrayOf(0.12f, 0.48f, -0.05f), floatArrayOf(0.12f, 0.56f, -0.05f), 0.03f) }
+                Piece.WATERFALL -> { b(TERRACOTTA).rod(floatArrayOf(0f, 0f, -0.2f), floatArrayOf(0f, 0.42f, -0.2f), 0.012f); b(AGUA_GLASS).tube(0.08f, 0.08f, 0.44f, 0.64f, 20, cz = -0.12f); b(MX_GREEN).tube(0.085f, 0.085f, 0.62f, 0.65f, 20, cz = -0.12f, caps = false); b(GLASS_MX).tube(0.13f, 0.13f, 0f, 0.035f, 18, cz = 0.1f) }
+                Piece.ORBIT -> { for (x in floatArrayOf(-0.25f, 0.25f)) for (z in floatArrayOf(-0.25f, 0.25f)) b(MX_RED).rod(floatArrayOf(x, 0f, z), floatArrayOf(x, 0.42f, z), 0.012f, 8)
+                    val ropes = arrayOf(MX_GREEN, Pal.white, MX_RED); for ((k, y) in floatArrayOf(0.22f, 0.31f, 0.4f).withIndex()) { val c = ropes[k]; b(c).rod(floatArrayOf(-0.25f, y, -0.25f), floatArrayOf(0.25f, y, -0.25f), 0.004f, 4); b(c).rod(floatArrayOf(-0.25f, y, 0.25f), floatArrayOf(0.25f, y, 0.25f), 0.004f, 4); b(c).rod(floatArrayOf(-0.25f, y, -0.25f), floatArrayOf(-0.25f, y, 0.25f), 0.004f, 4); b(c).rod(floatArrayOf(0.25f, y, -0.25f), floatArrayOf(0.25f, y, 0.25f), 0.004f, 4) }
+                    b(MX_BLUE).box(0f, 0.004f, 0f, 0.52f, 0.008f, 0.52f) }
+                Piece.MAGIC -> { val cs = arrayOf(MX_RED, MX_BLUE, MX_GREEN); for (k in -1..1) { b(Pal.white).box(k * 0.12f, 0.3f, -0.05f, 0.1f, 0.15f, 0.006f); b(cs[k + 1]).box(k * 0.12f, 0.31f, -0.045f, 0.06f, 0.08f, 0.004f) }; for (sgn in floatArrayOf(-1f, 1f)) b(Pal.wood).rod(floatArrayOf(sgn * 0.2f, 0f, -0.06f), floatArrayOf(sgn * 0.2f, 0.38f, -0.06f), 0.008f) }
+                Piece.FINISH -> { for (x in floatArrayOf(-0.13f, 0.13f)) b(TERRACOTTA).rod(floatArrayOf(x, 0f, 0f), floatArrayOf(x, 0.44f, 0f), 0.01f, 8); b(MX_GREEN).box(-0.09f, 0.45f, 0f, 0.09f, 0.04f, 0.03f); b(Pal.white).box(0f, 0.45f, 0f, 0.09f, 0.04f, 0.03f); b(MX_RED).box(0.09f, 0.45f, 0f, 0.09f, 0.04f, 0.03f); bell(BRONZE, 0.42f); b(TERRACOTTA).box(0f, 0.01f, 0.02f, 0.3f, 0.02f, 0.56f) }
+                else -> {}
+            }
+            com.metavitae.marblation.engine.Theme.CANADA -> when (p) {
+                Piece.START -> { for (x in floatArrayOf(-sw, sw)) { b(Pal.white).rod(floatArrayOf(x, 0f, 0.02f), floatArrayOf(x, 0.42f, 0.02f), 0.012f, 8); leafAt(b(CA_RED), x, 0.5f, 0.02f, 0.07f) }; b(CA_RED).box(0f, 0.42f, 0.02f, sw * 2, 0.03f, 0.02f) }
+                Piece.MOTOR -> { for (x in floatArrayOf(-0.22f, 0.22f)) b(CHROME).rod(floatArrayOf(x, 0f, 0f), floatArrayOf(x, 0.72f, 0f), 0.012f, 8); b(INK).rod(floatArrayOf(-0.22f, 0.7f, 0f), floatArrayOf(0.22f, 0.7f, 0f), 0.003f, 4)
+                    for (k in 0 until 3) { val x = -0.12f + 0.12f * k; b(INK).rod(floatArrayOf(x, 0.7f, 0f), floatArrayOf(x, 0.6f, 0f), 0.003f, 4); b(CA_RED).box(x, 0.59f, 0f, 0.06f, 0.012f, 0.05f); b(CA_RED).box(x, 0.62f, -0.024f, 0.06f, 0.05f, 0.008f) } }
+                Piece.PORTAL_IN -> { val z0 = -0.12f; for (x in floatArrayOf(-0.13f, 0.13f)) b(CA_RED).rod(floatArrayOf(x, 0f, z0), floatArrayOf(x, 0.16f, z0), 0.008f, 6); b(CA_RED).rod(floatArrayOf(-0.13f, 0.16f, z0), floatArrayOf(0.13f, 0.16f, z0), 0.008f, 6); b(ICE).box(0f, 0.08f, z0 - 0.08f, 0.26f, 0.16f, 0.004f); b(ICE).box(0f, 0.16f, z0 - 0.04f, 0.26f, 0.004f, 0.08f) }
+                Piece.PORTAL_OUT -> { b(SNOW).ball(0.16f, cy = 0.02f, cz = -0.08f, sy = 1.15f); b(SNOW).tube(0.06f, 0.06f, 0.0f, 0.12f, 14, cz = 0.06f) }
+                Piece.LAUNCHER -> { b(Pal.wood).rod(floatArrayOf(0.14f, 0.38f, -0.12f), floatArrayOf(0.02f, 0.04f, 0.0f), 0.008f, 6); b(INK).box(-0.03f, 0.03f, 0.01f, 0.09f, 0.03f, 0.015f) }
+                Piece.WATERFALL -> { b(Pal.wood).rod(floatArrayOf(0f, 0f, -0.2f), floatArrayOf(0f, 0.42f, -0.2f), 0.012f); b(SYRUP_GLASS).tube(0.08f, 0.07f, 0.44f, 0.64f, 20, cz = -0.12f); b(CA_RED).tube(0.03f, 0.03f, 0.64f, 0.68f, 12, cz = -0.12f); b(ICE).tube(0.13f, 0.13f, 0f, 0.035f, 18, cz = 0.1f) }
+                Piece.ORBIT -> { b(CHROME).tube(0.015f, 0.015f, 0f, 0.3f, 8); b(GRANITE).ball(0.1f, cy = 0.34f, sy = 0.5f); b(CA_RED).rod(floatArrayOf(-0.04f, 0.4f, 0f), floatArrayOf(0.05f, 0.4f, 0f), 0.012f, 6); b(INK).tube(0.09f, 0.09f, 0f, 0.025f, 14) }
+                Piece.MAGIC -> { for ((k, c) in arrayOf(AURORA_G, AURORA_V, AURORA_G).withIndex()) { val z = -0.12f + k * 0.12f; var a = 0f; while (a < PI.toFloat()) { b(c).box(0.26f * cos(a), 0.32f + 0.12f * sin(a) + 0.03f * k, z, 0.03f, 0.012f, 0.004f); a += 0.08f } } }
+                Piece.FINISH -> { for (x in floatArrayOf(-0.13f, 0.13f)) b(CA_RED).rod(floatArrayOf(x, 0f, 0f), floatArrayOf(x, 0.44f, 0f), 0.01f, 8); b(Pal.white).box(0f, 0.45f, 0f, 0.3f, 0.04f, 0.03f); leafAt(b(CA_RED), 0f, 0.5f, 0f, 0.05f); bell(CA_RED, 0.42f); b(INK).box(0f, 0.01f, 0.02f, 0.3f, 0.02f, 0.56f) }
+                else -> {}
+            }
+            else -> when (p) {   // USA
+                Piece.START -> { for (x in floatArrayOf(-sw, sw)) b(Pal.white).rod(floatArrayOf(x, 0f, 0.02f), floatArrayOf(x, 0.48f, 0.02f), 0.012f, 8)
+                    for (k in 0 until 7) b(if (k % 2 == 0) US_RED else Pal.white).box(0.06f, 0.33f + k * 0.022f, 0.02f, sw * 2 - 0.12f, 0.022f, 0.01f)
+                    b(US_BLUE).box(-sw + 0.1f, 0.4f, 0.026f, 0.16f, 0.09f, 0.01f); for (i in 0 until 3) for (j in 0 until 2) b(Pal.white).ball(0.007f, cx = -sw + 0.05f + i * 0.05f, cy = 0.38f + j * 0.04f, cz = 0.033f) }
+                Piece.MOTOR -> { val cy = 0.4f; val rr = 0.3f; val z = -0.3f; for (k in 0 until 16) { val a0 = 2 * PI.toFloat() * k / 16; val a1 = 2 * PI.toFloat() * (k + 1) / 16
+                        b(US_RED).rod(floatArrayOf(rr * cos(a0), cy + rr * sin(a0), z), floatArrayOf(rr * cos(a1), cy + rr * sin(a1), z), 0.006f, 5)
+                        if (k % 2 == 0) { b(Pal.white).rod(floatArrayOf(0f, cy, z), floatArrayOf(rr * cos(a0), cy + rr * sin(a0), z), 0.003f, 4); b(US_BLUE).box(rr * cos(a0), cy + rr * sin(a0) - 0.03f, z, 0.04f, 0.035f, 0.035f) } }
+                    for (sgn in floatArrayOf(-1f, 1f)) b(Pal.white).rod(floatArrayOf(sgn * 0.2f, 0f, z), floatArrayOf(0f, cy, z), 0.008f, 6) }
+                Piece.PORTAL_IN -> { b(Pal.wood).rod(floatArrayOf(0.15f, 0f, -0.12f), floatArrayOf(0.15f, 0.22f, -0.12f), 0.01f, 6); b(US_BLUE).box(0.15f, 0.26f, -0.12f, 0.08f, 0.08f, 0.14f); b(US_RED).box(0.195f, 0.3f, -0.1f, 0.005f, 0.05f, 0.02f); b(INK).box(0f, 0.004f, 0f, 0.24f, 0.008f, 0.24f) }
+                Piece.PORTAL_OUT -> { b(US_RED).box(0f, 0.26f, -0.07f, 0.3f, 0.26f, 0.1f); b(Pal.white).rod(floatArrayOf(-0.13f, 0.15f, -0.015f), floatArrayOf(0.13f, 0.37f, -0.015f), 0.008f, 4); b(Pal.white).rod(floatArrayOf(-0.13f, 0.37f, -0.015f), floatArrayOf(0.13f, 0.15f, -0.015f), 0.008f, 4); b(GLASS_US).ribbon(px, py, pz, 0, n - 1, cw, -0.01f) }
+                Piece.LAUNCHER -> { b(INK).tube(0.04f, 0.04f, 0f, 0.22f, 14, cx = 0.13f, cz = -0.05f); spike(b(US_RED), floatArrayOf(0.13f, 0.22f, -0.05f), floatArrayOf(0.13f, 0.3f, -0.05f), 0.04f); b(Pal.white).tube(0.041f, 0.041f, 0.08f, 0.12f, 14, cx = 0.13f, cz = -0.05f, caps = false) }
+                Piece.WATERFALL -> { b(Pal.wood).rod(floatArrayOf(0f, 0f, -0.2f), floatArrayOf(0f, 0.42f, -0.2f), 0.012f); b(ROOTBEER_GLASS).tube(0.07f, 0.08f, 0.44f, 0.64f, 20, cz = -0.12f); b(Pal.foam).ball(0.075f, cy = 0.65f, cz = -0.12f, sy = 0.6f); b(US_RED).rod(floatArrayOf(0.02f, 0.6f, -0.12f), floatArrayOf(0.06f, 0.76f, -0.1f), 0.006f, 5); b(GLASS_US).tube(0.13f, 0.13f, 0f, 0.035f, 18, cz = 0.1f) }
+                Piece.ORBIT -> { b(Pal.white).box(0f, 0.32f, 0f, 0.16f, 0.08f, 0.1f); b(US_RED).box(0f, 0.36f, 0f, 0.16f, 0.01f, 0.1f); b(CHROME).tube(0.008f, 0.008f, 0f, 0.62f, 6); b(US_RED).tube(0.2f, 0f, 0.55f, 0.65f, 16); b(Pal.white).tube(0.12f, 0f, 0.6f, 0.66f, 16); for (x in floatArrayOf(-0.07f, 0.07f)) b(INK).tube(0.025f, 0.025f, 0.26f, 0.3f, 12, cx = x, cz = 0.05f) }
+                Piece.MAGIC -> { val cs = arrayOf(FW_RED, FW_GOLD, FW_BLUE); for (k in -1..1) { val x = k * 0.12f; b(INK).rod(floatArrayOf(x, 0f, -0.08f), floatArrayOf(x, 0.32f + 0.05f * (k + 1), -0.08f), 0.004f, 4); for (j in 0 until 10) { val a = 2 * PI.toFloat() * j / 10; b(cs[k + 1]).ball(0.01f, cx = x + 0.06f * cos(a), cy = 0.32f + 0.05f * (k + 1) + 0.06f * sin(a), cz = -0.08f) } } }
+                Piece.FINISH -> { for (x in floatArrayOf(-0.13f, 0.13f)) b(Pal.wood).rod(floatArrayOf(x, 0f, 0f), floatArrayOf(x, 0.44f, 0f), 0.012f, 8); b(Pal.wood).box(0f, 0.45f, 0f, 0.32f, 0.05f, 0.05f); bell(BRONZE, 0.42f); b(US_BLUE).box(0f, 0.01f, 0.02f, 0.3f, 0.02f, 0.56f) }
+                else -> {}
+            }
+        }
+        return parts.filter { !it.value.empty }.map { it.value.build() to it.key }
+    }
+    private fun leafAt(b: Builder, x: Float, y: Float, z: Float, sz: Float) {
+        val pts = 22; for (i in 0 until pts) { val a0 = 2 * PI.toFloat() * i / pts; val a1 = 2 * PI.toFloat() * (i + 1) / pts
+            fun rr(a: Float) = (0.55f + 0.45f * kotlin.math.abs(sin(a * 5.5f)) * (if (sin(a) < -0.6f) 0.3f else 1f)) * sz
+            val p0 = floatArrayOf(x + rr(a0) * cos(a0), y + rr(a0) * sin(a0), z); val p1 = floatArrayOf(x + rr(a1) * cos(a1), y + rr(a1) * sin(a1), z); val o = floatArrayOf(x, y, z)
+            b.tri(o, p0, p1); b.tri(o, p1, p0) }
+    }
 
     /**
      * The neon era (catalogue + crazy round): chrome that mirrors the room, magenta and cyan glass, glowing tubes.
@@ -401,6 +506,26 @@ class Stage {
             Matrix.rotateM(m, 0, f.spin, f.rx, f.ry + 0.2f, f.rz)
             val sz = 0.06f * f.size
             Matrix.scaleM(m, 0, sz, sz, sz)
+            if (theme == com.metavitae.marblation.engine.Theme.MEXICO) { when (f.kind) {
+                0 -> for ((sol, c) in sombrero) shade.draw(sol, m, view, proj, c, Shade.NONE, spec = 0.2f)
+                1 -> for ((sol, c) in maraca) shade.draw(sol, m, view, proj, c, Shade.NONE)
+                2 -> { val c = arrayOf(MX_PINK, MX_YELLOW, MX_GREEN, MX_BLUE, MX_ORANGE)[(k.toInt()) % 5]; Matrix.scaleM(m, 0, 1f, 1.3f, 0.06f); shade.draw(cube, m, view, proj, c, Shade.NONE, spec = 0.1f) }
+                3 -> for ((sol, c) in chili) shade.draw(sol, m, view, proj, c, Shade.NONE)
+                else -> { for ((sol, c) in pinata) shade.draw(sol, m, view, proj, c, Shade.NONE); wings(m, view, proj, t + k, Pal.white) }
+            }; continue }
+            if (theme == com.metavitae.marblation.engine.Theme.CANADA) { when (f.kind) {
+                0, 4 -> { Matrix.scaleM(m, 0, 1.4f, 1.4f, 1.4f); shade.draw(leaf, m, view, proj, if (f.kind == 0) CA_RED else floatArrayOf(0.95f, 0.55f, 0.1f), Shade.NONE, spec = 0.2f) }
+                1 -> { Matrix.scaleM(m, 0, 2.2f, 0.4f, 0.6f); shade.draw(ball, m, view, proj, Pal.wood, Shade.NONE, mat = Shade.WOOD) }
+                2 -> { Matrix.scaleM(m, 0, 0.8f, 0.8f, 0.8f); shade.draw(puck, m, view, proj, INK, Shade.NONE, spec = 0.4f) }
+                else -> { Matrix.scaleM(m, 0, 1f, 0.7f, 1.6f); shade.draw(ball, m, view, proj, SNOW, Shade.NONE); wings(m, view, proj, t + k, SNOW) }
+            }; continue }
+            if (theme == com.metavitae.marblation.engine.Theme.USA) { when (f.kind) {
+                0 -> { val c = arrayOf(US_RED, Pal.white, US_BLUE)[k.toInt() % 3]; shade.draw(star, m, view, proj, c, Shade.NONE, spec = 0.6f) }
+                1 -> for ((sol, c) in balloon) shade.draw(sol, m, view, proj, if (c === US_RED && k.toInt() % 2 == 0) US_BLUE else c, Shade.NONE, spec = 1.2f)
+                2 -> for ((sol, c) in hotdog) shade.draw(sol, m, view, proj, c, Shade.NONE)
+                3 -> { Matrix.scaleM(m, 0, 0.8f, 0.7f, 1.4f); shade.draw(ball, m, view, proj, floatArrayOf(0.35f, 0.22f, 0.12f), Shade.NONE); wings(m, view, proj, t + k, floatArrayOf(0.4f, 0.26f, 0.14f)) }
+                else -> { val c = arrayOf(FW_RED, FW_GOLD, FW_BLUE)[k.toInt() % 3]; shade.draw(ball, m, view, proj, c, glowOf[c]!!, 0.8f) }
+            }; continue }
             if (theme == com.metavitae.marblation.engine.Theme.NEON) { when (f.kind) {
                 0 -> shade.draw(ball, m, view, proj, NEON_CYAN, glowOf[NEON_CYAN]!!, 0.6f, spec = 1.2f)
                 1 -> for ((sol, c) in cassette) shade.draw(sol, m, view, proj, c, glowOf[c] ?: Shade.NONE)
@@ -416,6 +541,12 @@ class Stage {
                 else -> flyingMug(m, view, proj, t + k)
             }
         }
+    }
+
+    /** A pair of flapping wings on whatever is at m. */
+    private fun wings(base: FloatArray, view: FloatArray, proj: FloatArray, t: Float, c: FloatArray) {
+        val flap = 35f * sin(t * 12f)
+        for (sgn in intArrayOf(-1, 1)) { System.arraycopy(base, 0, wm, 0, 16); Matrix.translateM(wm, 0, 0f, 0.3f, 0f); if (sgn < 0) Matrix.scaleM(wm, 0, -1f, 1f, 1f); Matrix.rotateM(wm, 0, flap, 0f, 0f, 1f); shade.draw(wing, wm, view, proj, c, Shade.NONE, 0.95f) }
     }
 
     /** A beer mug with flapping wings (founder: flying things; the pub's flying pig is a flying pint). */
@@ -483,8 +614,8 @@ class Stage {
                             Matrix.setIdentityM(m, 0); Matrix.translateM(m, 0, p[0] + side * sd[0] * hw, p[1] + 0.22f * sz + 0.05f * sz * on * kotlin.math.abs(sin(ph * 9f + k)), p[2] + side * sd[1] * hw)
                             Matrix.rotateM(m, 0, (4f + 34f * on) * sin(t * 2.2f + ph * 6f + k * 0.7f + side), 1f, 0f, 0f)
                             Matrix.scaleM(m, 0, 0.025f * sz, 0.025f * sz, 0.025f * sz)
-                            val c = bunting[(k + if (side > 0) 2 else 0) % bunting.size]
-                            shade.draw(flag, m, view, proj, c, floatArrayOf(c[0] * 0.5f * on, c[1] * 0.5f * on, c[2] * 0.5f * on), spec = 0.1f + on)
+                            val bt = buntingFor(); val c = bt[(k + if (side > 0) 2 else 0) % bt.size]
+                            shade.draw(if (theme == com.metavitae.marblation.engine.Theme.CANADA && k % 2 == 0) leaf else if (theme == com.metavitae.marblation.engine.Theme.USA && k % 3 == 1) star else flag, m, view, proj, c, floatArrayOf(c[0] * 0.5f * on, c[1] * 0.5f * on, c[2] * 0.5f * on), spec = 0.1f + on)
                         }
                     }
                 }
@@ -530,7 +661,13 @@ class Stage {
                         Matrix.setIdentityM(m, 0); Matrix.translateM(m, 0, p[0], p[1] + 0.05f * sz, p[2]); val z = (0.005f + 0.012f * tw) * sz; Matrix.scaleM(m, 0, z, z, z)
                         shade.draw(ball, m, view, proj, Pal.beer, floatArrayOf(0.6f * tw, 0.45f * tw, 0.1f * tw), spec = 1.5f)
                     }
-                    if (on > 0.05f) for (k in 0 until 2) {
+                    if (on > 0.05f && (theme == com.metavitae.marblation.engine.Theme.USA || theme == com.metavitae.marblation.engine.Theme.MEXICO || theme == com.metavitae.marblation.engine.Theme.CANADA)) {
+                        val apex = at(0.5f); val boom = (ph * 0.8f) % 1f; val cs = if (theme == com.metavitae.marblation.engine.Theme.CANADA) arrayOf(CA_RED, Pal.white) else arrayOf(FW_RED, FW_GOLD, FW_BLUE)
+                        for (j in 0 until 24) { val a = 2 * PI.toFloat() * j / 24; val e2 = (j * 0.37f) % 1f - 0.5f
+                            Matrix.setIdentityM(m, 0); Matrix.translateM(m, 0, apex[0] + 0.35f * sz * boom * cos(a), apex[1] + 0.4f * sz + 0.35f * sz * boom * sin(a) - 0.15f * boom * boom, apex[2] + 0.2f * sz * boom * e2); val z = 0.008f * sz * (1.2f - boom); Matrix.scaleM(m, 0, z, z, z)
+                            val c = cs[j % cs.size]; shade.draw(ball, m, view, proj, c, glowOf[c] ?: floatArrayOf(c[0] * 0.8f, c[1] * 0.8f, c[2] * 0.8f), on * (1.1f - boom)) }
+                    }
+                    if (on > 0.05f && theme != com.metavitae.marblation.engine.Theme.USA && theme != com.metavitae.marblation.engine.Theme.MEXICO && theme != com.metavitae.marblation.engine.Theme.CANADA) for (k in 0 until 2) {
                         val f = (ph * 0.5f + k * 0.5f) % 1f; val p = at(f); val q = at(f + 0.01f)
                         Matrix.setIdentityM(m, 0); Matrix.translateM(m, 0, p[0], p[1] + 0.18f * sz, p[2])
                         Matrix.rotateM(m, 0, Math.toDegrees(kotlin.math.atan2((q[0] - p[0]).toDouble(), (q[2] - p[2]).toDouble())).toFloat(), 0f, 1f, 0f)
@@ -628,6 +765,9 @@ class Stage {
             if (asMug) {
                 Matrix.scaleM(m, 0, rad, rad, rad)
                 if (theme == com.metavitae.marblation.engine.Theme.NEON) { Matrix.rotateM(m, 0, t * 90f + i * 30f, 0.3f, 1f, 0.2f); shade.draw(cube, m, view, proj, col, floatArrayOf(col[0] * 0.6f, col[1] * 0.6f, col[2] * 0.6f), spec = 0.2f) }
+                else if (theme == com.metavitae.marblation.engine.Theme.MEXICO) { Matrix.rotateM(m, 0, t * 120f + i * 30f, 0f, 1f, 0f); Matrix.scaleM(m, 0, 1.2f, 1.6f, 0.15f); shade.draw(cube, m, view, proj, Pal.white, Shade.NONE); Matrix.scaleM(m, 0, 0.6f, 0.55f, 1.3f); shade.draw(cube, m, view, proj, col, Shade.NONE) }
+                else if (theme == com.metavitae.marblation.engine.Theme.CANADA) { val g = if (i % 2 == 0) AURORA_G else AURORA_V; shade.draw(ball, m, view, proj, g, glowOf[g]!!, 0.9f, spec = 1f) }
+                else if (theme == com.metavitae.marblation.engine.Theme.USA) { val c = arrayOf(FW_RED, FW_GOLD, FW_BLUE)[i % 3]; Matrix.rotateM(m, 0, t * 200f + i * 40f, 0f, 0f, 1f); Matrix.scaleM(m, 0, 1.4f, 1.4f, 1.4f); shade.draw(star, m, view, proj, c, glowOf[c]!!) }
                 else for ((sol, c) in mug) shade.draw(sol, m, view, proj, c, Shade.NONE)
                 continue
             }
@@ -678,6 +818,17 @@ class Stage {
         val NEON_ORANGE = floatArrayOf(1f, 0.55f, 0.1f)
         val NEON_GREEN = floatArrayOf(0.4f, 1f, 0.3f)
         val INK = floatArrayOf(0.05f, 0.05f, 0.07f)
+        // the national days
+        val BRONZE = floatArrayOf(0.72f, 0.46f, 0.26f)
+        val MX_GREEN = floatArrayOf(0.0f, 0.55f, 0.28f); val MX_RED = floatArrayOf(0.8f, 0.08f, 0.18f); val MX_PINK = floatArrayOf(0.95f, 0.3f, 0.6f)
+        val MX_YELLOW = floatArrayOf(1f, 0.82f, 0.15f); val MX_BLUE = floatArrayOf(0.15f, 0.45f, 0.9f); val MX_ORANGE = floatArrayOf(1f, 0.5f, 0.1f)
+        val TERRACOTTA = floatArrayOf(0.72f, 0.36f, 0.2f); val AGUA = floatArrayOf(0.95f, 0.45f, 0.6f); val AGUA_GLASS = floatArrayOf(0.95f, 0.45f, 0.6f)
+        val GLASS_MX = floatArrayOf(0.45f, 0.9f, 0.55f); val AMBER = floatArrayOf(0.9f, 0.6f, 0.2f)
+        val CA_RED = floatArrayOf(0.85f, 0.1f, 0.12f); val ICE = floatArrayOf(0.75f, 0.9f, 1f); val SYRUP = floatArrayOf(0.72f, 0.38f, 0.08f); val SYRUP_GLASS = floatArrayOf(0.75f, 0.4f, 0.08f)
+        val SNOW = floatArrayOf(0.97f, 0.98f, 1f); val GRANITE = floatArrayOf(0.5f, 0.52f, 0.55f); val AURORA_G = floatArrayOf(0.3f, 1f, 0.6f); val AURORA_V = floatArrayOf(0.62f, 0.4f, 1f)
+        val US_RED = floatArrayOf(0.78f, 0.1f, 0.16f); val US_BLUE = floatArrayOf(0.12f, 0.2f, 0.55f); val GLASS_US = floatArrayOf(0.4f, 0.55f, 0.95f)
+        val ROOTBEER = floatArrayOf(0.35f, 0.17f, 0.07f); val ROOTBEER_GLASS = floatArrayOf(0.42f, 0.2f, 0.08f)
+        val FW_GOLD = floatArrayOf(1f, 0.8f, 0.3f); val FW_RED = floatArrayOf(1f, 0.25f, 0.3f); val FW_BLUE = floatArrayOf(0.35f, 0.55f, 1f)
         val PORT_IN = floatArrayOf(0.25f, 0.95f, 0.45f)
     }
 }

@@ -40,7 +40,9 @@ class MainActivity : Activity() {
         }, lpw(12f))
 
         col.addView(Look.text(this, if (es) "Tema" else "Theme", 13f, true, 0xB3FFFFFF.toInt()), lpw(32f))
-        col.addView(Look.row(this, 12f, *com.metavitae.marblation.engine.Theme.values().map { th -> toggle(th.title(es), Prefs.theme(this) == th) { Prefs.setTheme(this, th); render() } }.toTypedArray()), lpw(8f))
+        // two themes per row, so long names (the national days) stay readable
+        for (pair in com.metavitae.marblation.engine.Theme.values().toList().chunked(2))
+            col.addView(Look.row(this, 12f, *pair.map { th -> toggle(th.title(es), Prefs.theme(this) == th) { Prefs.setTheme(this, th); render() } }.toTypedArray()), lpw(8f))
         col.addView(Look.text(this, if (es) "Comentarios" else "Commentary", 13f, true, 0xB3FFFFFF.toInt()), lpw(24f))
         col.addView(Look.row(this, 12f,
             toggle("English", !es) { Prefs.set(this, "es", false); render() },

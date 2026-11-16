@@ -19,10 +19,11 @@ class Music(ctx: Context) {
     private fun load(c: Context, name: String): Int = pool.load(c, c.resources.getIdentifier(name, "raw", c.packageName), 1)
     private val accordion: List<Smp>; private val piano: List<Smp>; private val tuba: List<Smp>
     private val sax: List<Smp>; private val upbass: List<Smp>
+    private val trumpet: List<Smp>; private val trombone: List<Smp>; private val flute: List<Smp>; private val nylon: List<Smp>; private val strings: List<Smp>
     private val ride: Int; private val snare: Int; private val hat: Int; private val clap: Int
     /** Which theme's tune plays (founder: music for each theme). */
     var theme = com.metavitae.marblation.engine.Theme.PUB
-    private val tamb: Int; private val claves: IntArray; private val roll: Int; private val crash: Int; private val timp: Int
+    private val tamb: Int; private val claves: IntArray; private val roll: Int; private val crash: Int; private val timp: Int; private val tom: Int
     private val cowbell: Int; private val shaker: Int; private val kick: Int; private val clinks: IntArray; private val triangle: Int; private val belltree: Int
 
     init {
@@ -31,11 +32,16 @@ class Music(ctx: Context) {
         tuba = listOf(Smp(load(ctx, "m_tuba_a1"), 33.24f), Smp(load(ctx, "m_tuba_ds2"), 38.97f), Smp(load(ctx, "m_tuba_d3"), 49.79f))
         tamb = load(ctx, "m_tambourine_1"); claves = intArrayOf(load(ctx, "m_claves_1"), load(ctx, "m_claves_2"))
         roll = load(ctx, "m_roll_1"); crash = load(ctx, "m_crash_1"); timp = load(ctx, "m_timpani_1"); cowbell = load(ctx, "m_cowbell_1")
-        shaker = load(ctx, "m_shaker_1"); kick = load(ctx, "m_kick_1")
+        shaker = load(ctx, "m_shaker_1"); kick = load(ctx, "m_kick_1"); tom = load(ctx, "m_tom_1")
         clinks = intArrayOf(load(ctx, "clink_c6"), load(ctx, "clink_g6"), load(ctx, "clink_c7"))
         triangle = load(ctx, "bell_triangle"); belltree = load(ctx, "magic_belltree")
         sax = listOf(Smp(load(ctx, "m_sax_c3"), 48.01f), Smp(load(ctx, "m_sax_e3"), 52.04f), Smp(load(ctx, "m_sax_gs3"), 56.03f), Smp(load(ctx, "m_sax_c4"), 59.96f), Smp(load(ctx, "m_sax_e4"), 63.97f), Smp(load(ctx, "m_sax_gs4"), 68.03f), Smp(load(ctx, "m_sax_c5"), 72.06f))
         upbass = listOf(Smp(load(ctx, "m_upbass_e1"), 27.91f), Smp(load(ctx, "m_upbass_as1"), 34.02f), Smp(load(ctx, "m_upbass_c2"), 36.08f), Smp(load(ctx, "m_upbass_e2"), 39.97f))
+        trumpet = listOf(Smp(load(ctx, "m_trumpet_a3"), 57.04f), Smp(load(ctx, "m_trumpet_c4"), 60.16f), Smp(load(ctx, "m_trumpet_ds4"), 62.97f), Smp(load(ctx, "m_trumpet_g4"), 67.08f), Smp(load(ctx, "m_trumpet_as4"), 69.93f), Smp(load(ctx, "m_trumpet_d5"), 74.02f), Smp(load(ctx, "m_trumpet_f5"), 77.04f))
+        trombone = listOf(Smp(load(ctx, "m_trombone_f2"), 41.11f), Smp(load(ctx, "m_trombone_as2"), 46.02f), Smp(load(ctx, "m_trombone_f3"), 53.04f), Smp(load(ctx, "m_trombone_as3"), 58.02f), Smp(load(ctx, "m_trombone_d4"), 62.02f))
+        flute = listOf(Smp(load(ctx, "m_flute_a4"), 69.04f), Smp(load(ctx, "m_flute_e5"), 75.97f), Smp(load(ctx, "m_flute_a5"), 81.04f), Smp(load(ctx, "m_flute_c6"), 84.06f))
+        nylon = listOf(Smp(load(ctx, "m_nylon_e2"), 40.04f), Smp(load(ctx, "m_nylon_e3"), 52.1f), Smp(load(ctx, "m_nylon_e4"), 63.97f), Smp(load(ctx, "m_nylon_e5"), 75.97f))
+        strings = listOf(Smp(load(ctx, "m_strings_g3"), 55.0f), Smp(load(ctx, "m_strings_d4"), 61.9f), Smp(load(ctx, "m_strings_a4"), 69.04f), Smp(load(ctx, "m_strings_e5"), 75.97f))
         ride = load(ctx, "m_ride_1"); snare = load(ctx, "m_snare_1"); hat = load(ctx, "m_hat_1"); clap = load(ctx, "m_clap_1")
     }
 
@@ -79,6 +85,47 @@ class Music(ctx: Context) {
         if (excited && e == 0) pool.play(ride, 0.3f * v, 0.3f * v, 1, 0, 1f)
     }
 
+    // ---------- Mexican Independence Day: an original son in 6/8, G major, two trumpets in thirds over guitar ----------
+    private val mxMel = intArrayOf(
+        67, 71, 74, 74, 72, 71,  71, -1, 67, 69, 71, -1,  69, 72, 74, 74, 72, 69,  72, -1, 69, 71, 72, -1,
+        74, 72, 71, 69, 71, 72,  74, -1, 76, 78, -1, -1,  79, 78, 76, 74, 71, 69,  67, -1, -1, 67, -1, -1)
+    private val mxChord = arrayOf(intArrayOf(55, 59, 62), intArrayOf(55, 59, 62), intArrayOf(50, 54, 57), intArrayOf(50, 54, 57, 60), intArrayOf(50, 54, 57), intArrayOf(50, 54, 57, 60), intArrayOf(55, 59, 62), intArrayOf(55, 59, 62))
+    private val mxBass = intArrayOf(43, 43, 38, 38, 38, 38, 43, 43)
+    private fun mexicoStep(step: Int, v: Float) {
+        val bar = (step / 6) % 8; val e = step % 6
+        val m = mxMel[step % 48]; if (m > 0) { note(trumpet, m, 0.5f * v); note(trumpet, m - (if (m % 12 == 7 || m % 12 == 2) 4 else 3), 0.3f * v) }
+        if (e == 0 || e == 2 || e == 3 || e == 5) for (c in mxChord[bar]) note(nylon, c, (if (e == 0) 0.22f else 0.15f) * v)
+        if (e == 0) note(nylon, mxBass[bar] - 12, 0.6f * v); if (e == 3) note(nylon, mxBass[bar] - 5, 0.5f * v)
+        if (excited && (e == 0 || e == 3)) pool.play(claves[0], 0.3f * v, 0.3f * v, 1, 0, 1f)
+    }
+    // ---------- Canada Day: an original jig in 6/8, D major, flute over strings, guitar and a hand drum ----------
+    private val caMel = intArrayOf(
+        74, -1, 78, 81, 78, 74,  76, 74, 73, 71, -1, 69,  71, -1, 74, 79, -1, 78,  76, -1, 73, 69, -1, -1,
+        74, 76, 78, 81, -1, 83,  81, 78, 74, 76, -1, 78,  79, -1, 76, 73, 74, 76,  74, -1, -1, 74, -1, -1)
+    private val caChord = arrayOf(intArrayOf(62, 66, 69), intArrayOf(62, 66, 69), intArrayOf(55, 59, 62), intArrayOf(57, 61, 64), intArrayOf(62, 66, 69), intArrayOf(62, 66, 69), intArrayOf(55, 59, 62), intArrayOf(57, 61, 64))
+    private fun canadaStep(step: Int, v: Float) {
+        val bar = (step / 6) % 8; val e = step % 6
+        val m = caMel[step % 48]; if (m > 0) note(flute, m, 0.5f * v)
+        if (e == 0) { for (c in caChord[bar]) note(strings, c, 0.14f * v); note(nylon, caChord[bar][0] - 12, 0.5f * v) }
+        if (e == 3) for (c in caChord[bar]) note(nylon, c, 0.16f * v)
+        if (e == 0 || e == 3) pool.play(tom, (if (e == 0) 0.4f else 0.25f) * v, (if (e == 0) 0.4f else 0.25f) * v, 1, 0, 1f)
+        if (excited && e == 5) pool.play(tamb, 0.3f * v, 0.3f * v, 1, 0, 1f)
+    }
+    // ---------- US Independence Day: an original march in 2/4, B flat, trumpet, trombone, tuba, snare ----------
+    private val usMel = intArrayOf(
+        65, 70, 74, 77,  74, -1, 70, -1,  70, 75, 79, 75,  74, -1, -1, -1,  72, 74, 75, 77,  79, -1, 77, -1,  74, 72, 70, 74,  72, -1, -1, -1,
+        65, 70, 74, 77,  82, -1, 77, -1,  79, 77, 75, 74,  74, -1, 72, -1,  72, 74, 75, 77,  79, 77, 75, 72,  70, 74, 77, 82,  82, -1, -1, -1)
+    private val usRoot = intArrayOf(34, 34, 39, 34, 41, 41, 34, 41, 34, 34, 39, 34, 41, 41, 34, 34)
+    private fun usaStep(step: Int, v: Float) {
+        val bar = (step / 4) % 16; val e = step % 4; val root = usRoot[bar]
+        val m = usMel[step % 64]; if (m > 0) note(trumpet, m, 0.55f * v)
+        if (e == 0) note(tuba, root, 0.75f * v); if (e == 2) note(tuba, root + 7, 0.6f * v)
+        if (e == 1 || e == 3) { note(trombone, root + 24, 0.22f * v); note(trombone, root + 28, 0.18f * v); note(trombone, root + 31, 0.18f * v) }
+        if (e == 1 || e == 3) pool.play(snare, 0.4f * v, 0.4f * v, 1, 0, 1f)
+        if (bar == 15 && e >= 2) pool.play(roll, 0.35f * v, 0.35f * v, 1, 0, 1f)
+        if ((step % 64 == 0) || (excited && e == 0 && bar % 4 == 0)) pool.play(crash, 0.35f * v, 0.35f * v, 1, 0, 1f)
+    }
+
     @Volatile private var playing = false
     @Volatile var duck = 1f
     @Volatile var excited = false
@@ -92,12 +139,18 @@ class Music(ctx: Context) {
             var step = 0
             var t = System.nanoTime()
             while (playing) {
-                val neon = theme == com.metavitae.marblation.engine.Theme.NEON
-                val bpm = if (neon) (if (excited) 112f else 100f) else if (excited) 132f else 116f
+                val th = theme; val neon = th == com.metavitae.marblation.engine.Theme.NEON
+                val bpm = when (th) {
+                    com.metavitae.marblation.engine.Theme.NEON -> if (excited) 112f else 100f
+                    com.metavitae.marblation.engine.Theme.MEXICO -> if (excited) 200f else 176f      // eighths of a lively 6/8
+                    com.metavitae.marblation.engine.Theme.CANADA -> if (excited) 196f else 172f
+                    com.metavitae.marblation.engine.Theme.USA -> if (excited) 128f else 116f
+                    else -> if (excited) 132f else 116f }
                 val eighth = (60f / bpm / 2f * 1e9f).toLong()
                 val bar = (step / 4) % 16; val beat = step % 4
                 val v = volume * duck
-                if (neon) { neonStep(step, v); step++; t += eighth; val wn = (t - System.nanoTime()) / 1_000_000; if (wn > 0) try { Thread.sleep(wn) } catch (e: InterruptedException) { break }; continue }
+                val own: ((Int, Float) -> Unit)? = when (th) { com.metavitae.marblation.engine.Theme.NEON -> this::neonStep; com.metavitae.marblation.engine.Theme.MEXICO -> this::mexicoStep; com.metavitae.marblation.engine.Theme.CANADA -> this::canadaStep; com.metavitae.marblation.engine.Theme.USA -> this::usaStep; else -> null }
+                if (own != null) { own(step, v); step++; t += eighth; val wn = (t - System.nanoTime()) / 1_000_000; if (wn > 0) try { Thread.sleep(wn) } catch (e: InterruptedException) { break }; continue }
                 val m = melody[step % 64]
                 if (m > 0) note(accordion, m, 0.55f * v)
                 if (beat == 0) { note(tuba, bass[bar] - 12, 0.75f * v); pool.play(claves[0], 0.18f * v, 0.18f * v, 1, 0, 1f) }
