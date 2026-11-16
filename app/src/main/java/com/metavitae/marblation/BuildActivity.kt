@@ -61,7 +61,7 @@ class BuildActivity : Activity(), GLSurfaceView.Renderer {
     private var yawNudge = 0f; private var heightNudge = 0f; private var scaleNudge = 1f
     private var raceAnywayUntil = 0L
     // a loop (founder, Nov 16): the last piece connects back to the start line, and the race runs laps
-    private var loop = false; private var laps = 1
+    private var loop = false; private var laps = 1; private var loopHinted = false
     private lateinit var loopBtn: TextView; private lateinit var lapRow: LinearLayout
     private val lapChips = ArrayList<TextView>()
     private fun hasStart() = spots.any { it.placed.piece == Piece.START }
@@ -137,7 +137,7 @@ class BuildActivity : Activity(), GLSurfaceView.Renderer {
         // nudge: turn the piece, lift it, lower it (founder: nudge it, then tap to set)
         nudges = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
         fun nb(s: String, f: () -> Unit) = Look.button(this, s, false, f).apply { minHeight = 0; textSize = 18f; setPadding(Look.dpi(context, 14f), Look.dpi(context, 8f), Look.dpi(context, 14f), Look.dpi(context, 8f)) }
-        nudges.addView(nb("⟲") { yawNudge += 0.26f }); nudges.addView(nb("⟳") { yawNudge -= 0.26f }, lp(top = 8f))
+        nudges.addView(nb("↺") { yawNudge += 0.26f }); nudges.addView(nb("↻") { yawNudge -= 0.26f }, lp(top = 8f))
         nudges.addView(nb("▲") { heightNudge += 0.05f }, lp(top = 8f)); nudges.addView(nb("▼") { heightNudge -= 0.05f }, lp(top = 8f))
         // a grabbed piece: keep it where it is, remove it, or stop moving it
         keepBtn = nb("✓") { keepSelected() }.apply { textSize = 16f }
@@ -168,7 +168,7 @@ class BuildActivity : Activity(), GLSurfaceView.Renderer {
         testBtn = Look.button(this, "Test roll") { testRoll() }
         setBtn = Look.button(this, "Set it", main = true) { setRequest = true }
         raceBtn = Look.button(this, "Race!") { startRace() }
-        loopBtn = Look.button(this, "⟲ Connect to start") { toggleLoop() }.apply { textSize = 14f; minHeight = Look.dpi(context, 44f) }
+        loopBtn = Look.button(this, "🔁 Close the loop · back to the start") { toggleLoop() }.apply { textSize = 14f; minHeight = Look.dpi(context, 44f) }
         lapRow = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL; visibility = View.GONE }
         for (n in 1..3) {
             val chip = Look.button(this, if (n == 1) "1 lap" else "$n laps") { laps = n; routeDirty = true; paintLaps(); refreshCounter(); music.tick() }.apply { textSize = 14f; minHeight = Look.dpi(context, 44f) }
@@ -223,8 +223,9 @@ class BuildActivity : Activity(), GLSurfaceView.Renderer {
         music.set(); paintLaps(); refreshCounter()
     }
     private fun paintLaps() {
-        loopBtn.text = if (loop) (if (es) "⟲ Conectada a la salida · toca para abrir" else "⟲ Connected to the start · tap to open") else (if (es) "⟲ Conectar a la salida" else "⟲ Connect to start")
-        loopBtn.background = if (loop) Look.glass(this, 18f, 0x40FF3D7F, Look.HOT) else Look.glass(this, 18f)
+        loopBtn.text = if (loop) (if (es) "🔁 Vuelta cerrada · toca para abrirla" else "🔁 Loop closed · tap to open it") else (if (es) "🔁 Cerrar la vuelta · regresa a la salida" else "🔁 Close the loop · back to the start")
+        // its own colour (gold), so it never looks like the turn buttons
+        loopBtn.background = if (loop) Look.glass(this, 18f, 0x55F2C230, 0xFFF2C230.toInt()) else Look.glass(this, 18f, 0x26F2C230, 0xB3F2C230.toInt())
         lapRow.visibility = if (loop) View.VISIBLE else View.GONE
         lapChips.forEachIndexed { i, c -> c.background = if (i + 1 == laps) Look.glass(this, 18f, 0x407FF3FF, Look.GHOST) else Look.glass(this, 18f) }
     }
@@ -458,6 +459,7 @@ class BuildActivity : Activity(), GLSurfaceView.Renderer {
                 idx >= 0 -> choose(family)
                 else -> choose(nextFamily())
             }
+            if (idx < 0 && !loop && !loopHinted && spots.size >= 4) { loopHinted = true; ui.postDelayed({ say(if (es) "CHUY  ¿Quieres vueltas? Toca 🔁 Cerrar la vuelta y regresa a la salida." else "CHUY  Want laps? Tap 🔁 Close the loop and it goes back to the start."); loopBtn.animate().scaleX(1.04f).scaleY(1.04f).setDuration(220).withEndAction { loopBtn.animate().scaleX(1f).scaleY(1f).setDuration(220).start() }.start() }, 2500) }
             refreshCounter()
         }
     }
