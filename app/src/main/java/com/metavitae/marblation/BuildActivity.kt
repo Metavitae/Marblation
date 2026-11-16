@@ -139,6 +139,8 @@ class BuildActivity : Activity(), GLSurfaceView.Renderer {
         fun nb(s: String, f: () -> Unit) = Look.button(this, s, false, f).apply { minHeight = 0; textSize = 18f; setPadding(Look.dpi(context, 14f), Look.dpi(context, 8f), Look.dpi(context, 14f), Look.dpi(context, 8f)) }
         nudges.addView(nb("↺") { yawNudge += 0.26f }); nudges.addView(nb("↻") { yawNudge -= 0.26f }, lp(top = 8f))
         nudges.addView(nb("▲") { heightNudge += 0.05f }, lp(top = 8f)); nudges.addView(nb("▼") { heightNudge -= 0.05f }, lp(top = 8f))
+        // size buttons (founder): the whole track, from the very first ghost of the start
+        nudges.addView(nb("＋") { resizeTrack(1.15f) }, lp(top = 16f)); nudges.addView(nb("－") { resizeTrack(1f / 1.15f) }, lp(top = 8f))
         // a grabbed piece: keep it where it is, remove it, or stop moving it
         keepBtn = nb("✓") { keepSelected() }.apply { textSize = 16f }
         removeBtn = nb("✕") { removeSelected() }.apply { textSize = 16f; setTextColor(Look.WARN) }
@@ -209,6 +211,18 @@ class BuildActivity : Activity(), GLSurfaceView.Renderer {
         }
         picked.text = (if (moving) (if (es) "Moviendo la ${replacing + 1} › apunta a su nuevo lugar y toca Set it" else "Moving ${replacing + 1} › point at its new place, tap Set it") + " · ✓ keep · ✕ remove · ↩ cancel"
             else "${p.family(es)} › " + p.title(es) + " · " + tip) + sizeNote()
+    }
+
+    /**
+     * Resizes the WHOLE track (pinch or ＋ －): every piece and connector takes the start's size. Before the start is
+     * set, it sizes the start's ghost, so the size is chosen from the beginning (founder).
+     */
+    private fun resizeTrack(f: Float, note: Boolean = true) {
+        scaleNudge = (trackSize() * f).coerceIn(0.5f, 4f)
+        val si = spots.indexOfFirst { it.placed.piece == Piece.START }
+        if (si >= 0) { val o = spots[si].placed; spots[si].placed = Route.Placed(o.piece, o.x, o.y, o.z, o.yaw, o.onWall, scaleNudge); routeDirty = true }
+        choose(if (replacing >= 0) spots[replacing].placed.piece else family)
+        if (note) Diary.note(this, "SIZE whole track ×%.2f (button)".format(trackSize()))
     }
 
     /** The whole track's size: the start's (founder: keep the sizes equal, the start defines the rest). */
@@ -621,13 +635,7 @@ class BuildActivity : Activity(), GLSurfaceView.Renderer {
         private val small = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = Look.WARN; textSize = Look.dp(this@BuildActivity, 12f); textAlign = Paint.Align.CENTER }
         // pinch to size (founder): the ghost, or the grabbed piece, grows or shrinks and keeps its shape
         private val pinch = android.view.ScaleGestureDetector(this@BuildActivity, object : android.view.ScaleGestureDetector.SimpleOnScaleGestureListener() {
-            override fun onScale(d: android.view.ScaleGestureDetector): Boolean {
-                // pinching resizes the WHOLE track: every piece and connector takes the start's size
-                scaleNudge = (scaleNudge * d.scaleFactor).coerceIn(0.5f, 4f)
-                val si = spots.indexOfFirst { it.placed.piece == Piece.START }
-                if (si >= 0) { val o = spots[si].placed; spots[si].placed = Route.Placed(o.piece, o.x, o.y, o.z, o.yaw, o.onWall, scaleNudge); routeDirty = true }
-                choose(if (replacing >= 0) spots[replacing].placed.piece else family); return true
-            }
+            override fun onScale(d: android.view.ScaleGestureDetector): Boolean { resizeTrack(d.scaleFactor, note = false); return true }
             override fun onScaleEnd(d: android.view.ScaleGestureDetector) { Diary.note(this@BuildActivity, "SIZE whole track ×%.2f".format(trackSize())) }
         })
         init { setOnTouchListener { _, e -> pinch.onTouchEvent(e); if (e.action == MotionEvent.ACTION_UP && !pinch.isInProgress && e.pointerCount == 1) tapLabel(e.x, e.y); true } }

@@ -293,20 +293,31 @@ class Stage {
      * that leaps and shines; escalators: steps that run and bubbles that rise; waterfalls: splashing foam; parachute
      * falls: drifting confetti; flights: twinkling sparks and winged beer mugs.
      */
-    private var woke = FloatArray(0); private var phase = FloatArray(0); private var lastShow = -1f
+    // per connector: is a bunch's show on, when its last marble left, how far the show has run
+    private var occAt = FloatArray(0); private var endAt = FloatArray(0); private var showing = BooleanArray(0); private var phase = FloatArray(0); private var lastShow = -1f
+    /** Same bunch if the next marble arrives within this long after the previous one left (founder: 1 second). */
+    private val BUNCH_GAP = 1.0f
     fun drawSpectacle(view: FloatArray, proj: FloatArray, t: Float, race: Race? = null, raceT: Float = 0f) {
         val r = builtFor ?: return
-        if (woke.size != spans.size) { woke = FloatArray(spans.size) { -99f }; phase = FloatArray(spans.size) }
+        if (occAt.size != spans.size) { occAt = FloatArray(spans.size) { -99f }; endAt = FloatArray(spans.size) { -99f }; showing = BooleanArray(spans.size); phase = FloatArray(spans.size) }
         val dt = if (lastShow < 0f) 0f else (t - lastShow).coerceIn(0f, 0.1f); lastShow = t
         // who is on which connector right now
         val s = race?.takeIf { it.route === r }?.frame(raceT)
-        if (s != null) for (v in s) { val idx = r.index(v); for ((n, sp) in spans.withIndex()) if (idx >= sp.second && idx < sp.third) woke[n] = t }
+        val inside = BooleanArray(spans.size)
+        if (s != null) for (v in s) { val idx = r.index(v); for ((n, sp) in spans.withIndex()) if (idx >= sp.second && idx < sp.third) inside[n] = true }
+        // bunch by bunch (founder, Nov 16): the first marble of a bunch starts the show from the beginning; the rest of
+        // the bunch keeps it going without restarting; it ends when the bunch's last marble has left and nobody new
+        // came within a second; the next bunch gets a fresh show
+        for (n in spans.indices) {
+            if (inside[n]) { if (!showing[n]) { showing[n] = true; phase[n] = 0f }; occAt[n] = t }
+            else if (showing[n] && t - occAt[n] > BUNCH_GAP) { showing[n] = false; endAt[n] = t }
+        }
         blend(true)
         for ((n, span) in spans.withIndex()) {
             val (sg, a, b) = span
             val len = r.ps[b] - r.ps[a]; if (len < 0.05f) continue
-            val on = (1f - (t - woke[n]) / 1.6f).coerceIn(0f, 1f)
-            phase[n] += dt * on
+            val on = if (showing[n]) 1f else (1f - (t - endAt[n]) / 0.4f).coerceIn(0f, 1f)
+            if (showing[n]) phase[n] += dt
             val ph = phase[n]
             fun at(f: Float): FloatArray { val q = r.ps[a] + len * (((f % 1f) + 1f) % 1f); return r.at(q, 0f) }
             val sz = r.size
