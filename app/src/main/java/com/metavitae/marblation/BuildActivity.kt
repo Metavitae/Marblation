@@ -192,7 +192,8 @@ class BuildActivity : Activity(), GLSurfaceView.Renderer {
     private fun lp(top: Float = 0f) = LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply { topMargin = Look.dpi(this@BuildActivity, top) }
 
     private fun choose(p: Piece) {
-        family = p; yawNudge = 0f; heightNudge = 0f; if (replacing < 0) scaleNudge = 1f
+        if (replacing < 0) family = p
+        yawNudge = 0f; heightNudge = 0f; if (replacing < 0) scaleNudge = 1f
         val moving = replacing >= 0
         keepBtn.visibility = if (moving && spots.getOrNull(replacing)?.drifted == true) View.VISIBLE else View.GONE
         removeBtn.visibility = if (moving) View.VISIBLE else View.GONE; cancelBtn.visibility = if (moving) View.VISIBLE else View.GONE
@@ -466,21 +467,28 @@ class BuildActivity : Activity(), GLSurfaceView.Renderer {
      * of sight is simply not being watched (Google AR pauses it): that is normal, not a slip (lesson from the founder's
      * 60 m track, where piece 9 blinked and blocked everything). Only a sudden jump or a lost anchor counts.
      */
+    private var lastSample = 0L
     private fun updateSpots() {
         val now = System.currentTimeMillis()
+        // twice a second, every watched piece's move since the last look; when Google AR re-lines up the whole room
+        // (founder's 05:20 session: all nine "jumped" ~2.5 m at once) they all move together, and that is not a slip:
+        // only a piece that moved differently from the rest blinks
+        if (now - lastSample > 500) {
+            lastSample = now
+            val moves = spots.mapNotNull { sp -> val a = sp.anchor; if (a != null && a.trackingState == TrackingState.TRACKING) { val p = a.pose; sp to floatArrayOf(p.tx() - sp.last[0], p.ty() - sp.last[1], p.tz() - sp.last[2]) } else null }
+            fun med(k: Int) = moves.map { it.second[k] }.sorted().let { if (it.size >= 2) it[it.size / 2] else 0f }
+            val c = floatArrayOf(med(0), med(1), med(2))
+            for ((sp, j) in moves) {
+                val own = sqrt((j[0] - c[0]).let { it * it } + (j[1] - c[1]).let { it * it } + (j[2] - c[2]).let { it * it })
+                if (own > 0.3f && !sp.drifted) { sp.drifted = true; sp.why = "moved %.2f m on its own".format(own); val i = spots.indexOf(sp); Diary.note(this, "BLINK piece ${i + 1} ${sp.placed.piece}: ${sp.why}"); ui.post { refreshCounter() } }
+                sp.anchor?.pose?.let { sp.last = floatArrayOf(it.tx(), it.ty(), it.tz()) }
+            }
+            val shift = sqrt(c[0] * c[0] + c[1] * c[1] + c[2] * c[2])
+            if (shift > 0.25f) Diary.note(this, "ROOM re-lined by Google AR: every piece moved %.2f m together (no blink)".format(shift))
+        }
         for ((i, sp) in spots.withIndex()) {
             val a = sp.anchor ?: continue
-            val was = sp.drifted
-            if (a.trackingState == TrackingState.STOPPED) { if (!sp.drifted) { sp.drifted = true; sp.why = "anchor lost" } }
-            else if (a.trackingState == TrackingState.TRACKING) {
-                val p = a.pose
-                if (now - sp.lastAt > 500) {
-                    val jump = sqrt((p.tx() - sp.last[0]).let { it * it } + (p.ty() - sp.last[1]).let { it * it } + (p.tz() - sp.last[2]).let { it * it })
-                    if (jump > 0.25f && !sp.drifted) { sp.drifted = true; sp.why = "jumped %.2f m".format(jump) }
-                    sp.last = floatArrayOf(p.tx(), p.ty(), p.tz()); sp.lastAt = now
-                }
-            }
-            if (was != sp.drifted) { Diary.note(this, "BLINK piece ${i + 1} ${sp.placed.piece}: ${sp.why}"); ui.post { refreshCounter() } }
+            if (a.trackingState == TrackingState.STOPPED && !sp.drifted) { sp.drifted = true; sp.why = "anchor lost"; Diary.note(this, "BLINK piece ${i + 1} ${sp.placed.piece}: anchor lost"); ui.post { refreshCounter() } }
             if (a.trackingState == TrackingState.TRACKING && mode == Mode.BUILD && !sp.drifted) {
                 val p = a.pose
                 val nx = p.tx() + sp.offset[0]; val ny = p.ty() + sp.offset[1]; val nz = p.tz() + sp.offset[2]
@@ -490,6 +498,7 @@ class BuildActivity : Activity(), GLSurfaceView.Renderer {
             }
         }
     }
+
 
     private fun rebuildRoute() {
         val list = spots.map { it.placed }
@@ -608,7 +617,7 @@ class BuildActivity : Activity(), GLSurfaceView.Renderer {
         private val small = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = Look.WARN; textSize = Look.dp(this@BuildActivity, 12f); textAlign = Paint.Align.CENTER }
         // pinch to size (founder): the ghost, or the grabbed piece, grows or shrinks and keeps its shape
         private val pinch = android.view.ScaleGestureDetector(this@BuildActivity, object : android.view.ScaleGestureDetector.SimpleOnScaleGestureListener() {
-            override fun onScale(d: android.view.ScaleGestureDetector): Boolean { scaleNudge = (scaleNudge * d.scaleFactor).coerceIn(0.5f, 2.5f); choose(if (replacing >= 0) spots[replacing].placed.piece else family); return true }
+            override fun onScale(d: android.view.ScaleGestureDetector): Boolean { scaleNudge = (scaleNudge * d.scaleFactor).coerceIn(0.5f, 4f); choose(if (replacing >= 0) spots[replacing].placed.piece else family); return true }
         })
         init { setOnTouchListener { _, e -> pinch.onTouchEvent(e); if (e.action == MotionEvent.ACTION_UP && !pinch.isInProgress && e.pointerCount == 1) tapLabel(e.x, e.y); true } }
         override fun onDraw(c: Canvas) {

@@ -35,7 +35,7 @@ public class Route {
         public final Piece piece;
         public float x, y, z, yaw;
         public final boolean onWall;
-        /** Size (founder: pinch to size): the piece grows or shrinks evenly, keeping its shape; 0.5 to 2.5. */
+        /** Size (founder: pinch to size): the piece grows or shrinks evenly, keeping its shape; 0.5 to 4 (founder kept pinching to the old 2.5 top). */
         public float scale = 1f;
         /** Set by the route: how much bigger the piece must be to match its widest connector (1 = classic width). */
         public float auto = 1f;
@@ -44,7 +44,7 @@ public class Route {
             this.piece = piece; this.x = x; this.y = y; this.z = z; this.yaw = yaw; this.onWall = onWall;
         }
         public Placed(Piece piece, float x, float y, float z, float yaw, boolean onWall, float scale) {
-            this(piece, x, y, z, yaw, onWall); this.scale = Math.max(0.5f, Math.min(2.5f, scale));
+            this(piece, x, y, z, yaw, onWall); this.scale = Math.max(0.5f, Math.min(4f, scale));
         }
         public float[] fwd() { return new float[]{(float) Math.sin(yaw), 0, (float) Math.cos(yaw)}; }
         public float[] right() { return new float[]{(float) Math.cos(yaw), 0, -(float) Math.sin(yaw)}; }
