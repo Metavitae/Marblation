@@ -55,9 +55,10 @@ class Stage {
         egg = Builder().apply { ball(1f, sy = 1.32f) }.build()
         rod = Builder().apply { rod(floatArrayOf(0f, 0f, 0f), floatArrayOf(0f, 1f, 0f), 1f, 6) }.build()
         // the pub's start line: a chequered line at the barrel's mouth and a brass gate that lifts when the race starts
-        gateBar = Builder().apply { rod(floatArrayOf(-Route.CLASSIC / 2 - 0.02f, 0f, 0f), floatArrayOf(Route.CLASSIC / 2 + 0.02f, 0f, 0f), 0.009f, 8); ball(0.016f, -Route.CLASSIC / 2 - 0.02f, 0f, 0f); ball(0.016f, Route.CLASSIC / 2 + 0.02f, 0f, 0f) }.build()
-        startLine = Builder().apply { for (k in -3..3) if (k % 2 == 0) box(k * 0.023f, 0f, 0f, 0.023f, 0.004f, 0.03f) }.build()
-        startDark = Builder().apply { for (k in -3..3) if (k % 2 != 0) box(k * 0.023f, 0f, 0f, 0.023f, 0.004f, 0.03f); for (x in floatArrayOf(-Route.CLASSIC / 2 - 0.02f, Route.CLASSIC / 2 + 0.02f)) rod(floatArrayOf(x, 0f, 0f), floatArrayOf(x, 0.16f, 0f), 0.007f, 6) }.build()
+        val sh = Route.START_W / 2
+        gateBar = Builder().apply { rod(floatArrayOf(-sh - 0.02f, 0f, 0f), floatArrayOf(sh + 0.02f, 0f, 0f), 0.009f, 8); ball(0.016f, -sh - 0.02f, 0f, 0f); ball(0.016f, sh + 0.02f, 0f, 0f) }.build()
+        startLine = Builder().apply { for (k in -11..11) if (k % 2 == 0) box(k * 0.0236f, 0f, 0f, 0.0236f, 0.004f, 0.03f) }.build()
+        startDark = Builder().apply { for (k in -11..11) if (k % 2 != 0) box(k * 0.0236f, 0f, 0f, 0.0236f, 0.004f, 0.03f); for (x in floatArrayOf(-sh - 0.02f, sh + 0.02f)) rod(floatArrayOf(x, 0f, 0f), floatArrayOf(x, 0.16f, 0f), 0.007f, 6) }.build()
         cork = Builder().apply { tube(0.8f, 1f, -1f, 1f, 10) }.build()
         // an arrow along +z (entrances green, exits pink): a cone head on a short shaft
         arrow = Builder().apply { rod(floatArrayOf(0f, 0f, -1f), floatArrayOf(0f, 0f, 0.1f), 0.18f, 8); val n = 12
@@ -85,14 +86,16 @@ class Stage {
         // the marbles' own channel through the piece: brass rails at the designed width
         val n = path.size
         val px = FloatArray(n) { path[it][0] }; val py = FloatArray(n) { path[it][1] }; val pz = FloatArray(n) { path[it][2] }
-        if (p != Piece.PORTAL_IN && p != Piece.PORTAL_OUT) brass.rails(px, py, pz, 0, n - 1, Route.WIDTH / 2, 0.006f, -0.005f)
-        glass.ribbon(px, py, pz, 0, n - 1, Route.WIDTH / 2, -0.03f)
+        val cw = (if (p == Piece.START) Route.START_W else Route.WIDTH) / 2
+        if (p != Piece.PORTAL_IN && p != Piece.PORTAL_OUT) brass.rails(px, py, pz, 0, n - 1, cw, 0.006f, -0.005f)
+        glass.ribbon(px, py, pz, 0, n - 1, cw, -0.03f)
         when (p) {
             Piece.START -> {
-                // a barrel lying on its side, the marbles roll out of its mouth
-                wood.rod(floatArrayOf(0f, 0.13f, -0.30f), floatArrayOf(0f, 0.13f, -0.06f), 0.11f, 16)
-                for (z in floatArrayOf(-0.27f, -0.18f, -0.09f)) brass.rod(floatArrayOf(0f, 0.13f, z), floatArrayOf(0f, 0.13f, z + 0.015f), 0.116f, 16)
-                dark.box(0f, 0.01f, -0.18f, 0.2f, 0.02f, 0.26f)
+                // the start line (founder, Nov 16): a wide sloping platform with ten lanes, everyone side by side
+                val hw = Route.START_W / 2
+                dark.box(0f, 0.04f, 0.04f, Route.START_W + 0.06f, 0.02f, 0.36f)
+                for (k in 0..10) { val x = -hw + Route.START_W * k / 10f; brass.rod(floatArrayOf(x, 0.11f, -0.13f), floatArrayOf(x, 0.095f, -0.02f), 0.004f, 5) }
+                for (x in floatArrayOf(-hw - 0.03f, hw + 0.03f)) brass.rod(floatArrayOf(x, 0.03f, 0.2f), floatArrayOf(x, 0.03f, -0.14f), 0.008f, 6)
             }
             Piece.FINISH -> {
                 for (x in floatArrayOf(-0.13f, 0.13f)) brass.rod(floatArrayOf(x, 0f, 0f), floatArrayOf(x, 0.42f, 0f), 0.01f, 8)
@@ -147,11 +150,11 @@ class Stage {
                 specialC = Pal.beer
             }
             Piece.ORBIT -> {
-                // the Lazy Susan: a turning wooden table top with brass knobs
-                wood.tube(0.23f, 0.23f, 0.03f, 0.05f, 24)
-                brass.tube(0.02f, 0.02f, 0f, 0.09f, 8)
-                for (k in 0 until 8) { val a = 2 * PI.toFloat() * k / 8; brass.ball(0.014f, cx = 0.235f * cos(a), cy = 0.05f, cz = 0.235f * sin(a)) }
-                dark.tube(0.08f, 0.08f, 0f, 0.03f, 12)
+                // the Lazy Susan, inclined: a tilted spiral round a turned wooden post, brass knobs along its rim
+                wood.tube(0.03f, 0.025f, 0f, 0.36f, 10)
+                brass.ball(0.03f, cy = 0.37f)
+                dark.tube(0.09f, 0.09f, 0f, 0.025f, 14)
+                var kk = 0; while (kk < n) { val q = path[kk]; brass.ball(0.012f, cx = q[0] * 1.45f, cy = q[1] + 0.01f, cz = q[2] * 1.45f); kk += 6 }
             }
             Piece.MAGIC -> {
                 // Beer Mugs: a painted sign and little mugs on posts; the marbles turn into mugs here
@@ -177,6 +180,7 @@ class Stage {
         if (builtFor === r) return
         builtFor = r
         val rails = Builder(); val floor = Builder(); val steps = Builder(); val water = Builder(); val sparks = Builder(); val chutes = Builder()
+        val barrels = Builder(); val barrelBands = Builder(); val froth = Builder()
         val n = r.px.size
         var k = 0
         val spanList = ArrayList<Triple<Route.Seg, Int, Int>>()
@@ -194,6 +198,14 @@ class Stage {
                 }
                 Route.Seg.FALLS -> { water.ribbonW(r.px, r.py, r.pz, k, e, r.wd, -0.025f); rails.railsW(r.px, r.py, r.pz, k, e, r.wd, 0.004f, -0.01f) }
                 Route.Seg.PARACHUTE -> { var j = k; while (j <= e) { chutes.ball(0.006f, r.px[j], r.py[j] + 0.12f, r.pz[j]); j += 4 } }
+                Route.Seg.BUBBLE -> {
+                    // the bubble barrel (founder): a beer barrel at the foot of the climb; the marbles fall in and float
+                    // up out of it inside bubbles
+                    val bx = r.px[k]; val by = r.py[k]; val bz = r.pz[k]; val rr = 0.13f * r.size
+                    barrels.tube(rr * 0.85f, rr, by - rr * 2.2f, by - rr * 1.1f, 16, cx = bx, cz = bz); barrels.tube(rr, rr * 0.85f, by - rr * 1.1f, by, 16, cx = bx, cz = bz)
+                    for (yy in floatArrayOf(by - rr * 1.9f, by - rr * 1.1f, by - rr * 0.3f)) barrelBands.tube(rr * 1.03f, rr * 1.03f, yy, yy + rr * 0.12f, 16, cx = bx, cz = bz, caps = false)
+                    froth.ball(rr * 0.9f, bx, by + rr * 0.05f, bz, 0.35f)
+                }
                 Route.Seg.FLIGHT -> { var j = k; while (j <= e) { sparks.ball(0.005f, r.px[j], r.py[j], r.pz[j]); j += 3 } }
                 else -> {}
             }
@@ -213,7 +225,10 @@ class Stage {
             if (!rails.empty) Triple(rails.build(), Pal.brass, 1f) else null,
             if (!water.empty) Triple(water.build(), Pal.beer, 0.55f) else null,
             if (!chutes.empty) Triple(chutes.build(), Pal.pink, 0.8f) else null,
-            if (!sparks.empty) Triple(sparks.build(), Pal.beer, 1f) else null)
+            if (!sparks.empty) Triple(sparks.build(), Pal.beer, 1f) else null,
+            if (!barrels.empty) Triple(barrels.build(), Pal.wood, 1f) else null,
+            if (!barrelBands.empty) Triple(barrelBands.build(), Pal.brass, 1f) else null,
+            if (!froth.empty) Triple(froth.build(), Pal.foam, 0.9f) else null)
     }
 
     private fun place(p: Route.Placed): FloatArray {
@@ -340,6 +355,13 @@ class Stage {
                         }
                     }
                 }
+                Route.Seg.BUBBLE -> if (on > 0.02f) {
+                    for (k in 0 until 26) {
+                        val p = at(((ph * 0.25f + k / 26f) % 1f))
+                        Matrix.setIdentityM(m, 0); Matrix.translateM(m, 0, p[0] + 0.09f * sz * sin(k * 2.7f + t), p[1], p[2] + 0.09f * sz * cos(k * 1.9f + t)); val bz = (0.01f + 0.012f * ((k * 7) % 5) / 5f) * sz; Matrix.scaleM(m, 0, bz, bz, bz)
+                        shade.draw(ball, m, view, proj, Pal.foam, floatArrayOf(0.15f, 0.15f, 0.2f), 0.5f * on, spec = 1.3f)
+                    }
+                }
                 Route.Seg.LIFT -> {
                     val cnt = (len / (0.09f * sz)).toInt().coerceIn(3, 50)
                     for (k in 0 until cnt) {
@@ -400,7 +422,8 @@ class Stage {
      */
     fun drawPorts(p: Route.Placed, view: FloatArray, proj: FloatArray) {
         blend(true)
-        val path = p.piece.path(); if (path.size < 2) return
+        // a two-way piece shows its arrows the way the marbles will run it (founder: one end in, the other out)
+        val path = p.path(); if (path.size < 2) return
         val sz = 0.06f * p.size()
         val i0 = p.world(path[0]); val i1 = p.world(path[1]); val din = floatArrayOf(i1[0] - i0[0], i1[1] - i0[1], i1[2] - i0[2])
         val o0 = p.world(path[path.size - 2]); val o1 = p.world(path[path.size - 1]); val dout = floatArrayOf(o1[0] - o0[0], o1[1] - o0[1], o1[2] - o0[2])
@@ -417,7 +440,7 @@ class Stage {
     /** A dotted line from the last piece's exit to the ghost's entrance: how they will connect. */
     fun drawLink(from: Route.Placed, to: Route.Placed, view: FloatArray, proj: FloatArray) {
         blend(true)
-        val fp = from.piece.path(); val tp = to.piece.path(); if (fp.size < 2 || tp.size < 2) return
+        val fp = from.path(); val tp = to.path(); if (fp.size < 2 || tp.size < 2) return
         val e = from.world(fp.last()); val s0 = to.world(tp.first())
         val d = sqrt((s0[0] - e[0]).let { it * it } + (s0[1] - e[1]).let { it * it } + (s0[2] - e[2]).let { it * it })
         val n = (d / 0.08f).toInt().coerceIn(4, 80)
@@ -488,6 +511,7 @@ class Stage {
                 // Wonkies Funkies: a painted clay egg, matte, with polka dots
                 Marble.Cls.WONKY -> { shade.draw(egg, m, view, proj, col, glow, spec = 0.08f); shade.draw(dots, m, view, proj, Pal.foam, Shade.NONE, spec = 0.05f) }
             }
+            if (sg == Route.Seg.BUBBLE) { Matrix.setIdentityM(m, 0); Matrix.translateM(m, 0, p[0], y, p[2]); val bz = rad * 1.9f; Matrix.scaleM(m, 0, bz, bz, bz); shade.draw(ball, m, view, proj, Pal.foam, floatArrayOf(0.12f, 0.14f, 0.18f), 0.28f, spec = 1.4f) }
             if (sg == Route.Seg.PARACHUTE) { Matrix.setIdentityM(m, 0); Matrix.translateM(m, 0, p[0], y, p[2]); Matrix.scaleM(m, 0, rad, rad, rad); for ((sol, c) in chute) shade.draw(sol, m, view, proj, c, Shade.NONE, 0.9f) }
         }
     }

@@ -22,13 +22,15 @@ public class Route {
      */
     public static final float SPRINT = 0.26f, CLASSIC = 0.16f, SINGLE = 0.08f;
     public static final float WIDTH = CLASSIC;
+    /** The start line is wide enough for all ten side by side (founder, Nov 16: a line-up, all let out at once). */
+    public static final float START_W = 0.52f;
     public static final float WIDTH_CHANGE = 0.5f;
     /** How far the run keeps out from a wall (founder: about half a metre). */
     public static final float WALL_GAP = 0.5f;
     /** Farther than this between two pieces and the app asks for a piece in between (Google AR holds things best within ~8 m of an anchor). */
     public static final float MAX_GAP = 6f;
 
-    public enum Seg { PIECE, RAIL, LIFT, FALLS, PARACHUTE, FLIGHT, TRANSIT }
+    public enum Seg { PIECE, RAIL, LIFT, BUBBLE, FALLS, PARACHUTE, FLIGHT, TRANSIT }
 
     /** One placed piece: where its centre is, which way it faces, and whether it hangs on a wall. */
     public static class Placed {
@@ -37,6 +39,10 @@ public class Route {
         public final boolean onWall;
         /** Size (founder: pinch to size): the piece grows or shrinks evenly, keeping its shape; 0.5 to 4 (founder kept pinching to the old 2.5 top). */
         public float scale = 1f;
+        /** Set by the route for a two-way piece: true when its far end is the entrance (the marbles run it backwards). */
+        public boolean reversed = false;
+        /** The marbles' path through this piece, in its own frame, in the direction they run. */
+        public java.util.List<float[]> path() { java.util.List<float[]> l = piece.path(); if (reversed) java.util.Collections.reverse(l); return l; }
         /** Set by the route: how much bigger the piece must be to match its widest connector (1 = classic width). */
         public float auto = 1f;
         public float size() { return scale * auto; }
@@ -120,12 +126,13 @@ public class Route {
     private void build() {
         boolean hasStart = false, hasFinish = false;
         for (Placed p : pieces) { if (p.piece == Piece.START) hasStart = true; if (p.piece == Piece.FINISH) hasFinish = true; }
-        if (!hasStart) problems.add("Place the Barrel Start");
+        if (!hasStart) problems.add("Place the start line");
         if (!hasFinish && !loop) problems.add("Place the Last Orders Bell, or connect the last piece to the start");
         if (loop && pieces.size() < 3) problems.add("Place at least two pieces before connecting back to the start");
         for (int i = 0; i < pieces.size(); i++) {
             Placed pc = pieces.get(i);
-            List<float[]> local = pc.piece.path();
+            if (i > 0 && !pts.isEmpty()) orient(last(), pc); else pc.reversed = false;
+            List<float[]> local = pc.path();
             if (i > 0) {
                 Placed prev = pieces.get(i - 1);
                 float[] e = last(), eDir = lastDir();
@@ -138,7 +145,7 @@ public class Route {
                     connect(kindFor(prev.piece, e, s0), i - 1, i, e, eDir, s0, sDir);
                 }
             }
-            float pw = CLASSIC * pc.size();
+            float pw = (pc.piece == Piece.START ? START_W : CLASSIC) * pc.size();
             for (int k = (i > 0 ? 1 : 0); k < local.size(); k++) add(pc.world(local.get(k)), Seg.PIECE, i, pw);
             if (pc.piece == Piece.FINISH) {
                 // the finish line is the middle of the bell's piece
@@ -148,7 +155,7 @@ public class Route {
         // the loop: one more connector, from the last piece back to the start line's barrel
         if (loop && hasStart && pieces.size() >= 2) {
             Placed st = pieces.get(0), prev = pieces.get(pieces.size() - 1);
-            List<float[]> sl = st.piece.path();
+            List<float[]> sl = st.path();
             float[] e = last(), eDir = lastDir();
             float[] s0 = st.world(sl.get(0)), sDir = norm(sub(st.world(sl.get(1)), s0));
             float d = dist(e, s0);
@@ -176,6 +183,16 @@ public class Route {
         else { finishS = finishMarker >= 0 && finishMarker < n ? ps[finishMarker] : s; raceEnd = length; }
     }
 
+    /** A two-way piece takes the end nearer the previous piece's exit as its entrance (founder, Nov 16). */
+    public static void orient(float[] prevExit, Placed p) {
+        p.reversed = false;
+        if (!p.piece.twoWay()) return;
+        List<float[]> l = p.piece.path();
+        p.reversed = dist(prevExit, p.world(l.get(l.size() - 1))) < dist(prevExit, p.world(l.get(0)));
+    }
+    /** The exit of a placed piece, in the room. */
+    public static float[] exitOf(Placed p) { List<float[]> l = p.path(); return p.world(l.get(l.size() - 1)); }
+
     /** On a loop, a distance past the end comes round again from the start. */
     public float wrap(float s) { return loop && length > 0 && s >= length ? s % length : s; }
     /** Which lap a distance is on (1 = the first). */
@@ -200,6 +217,8 @@ public class Route {
         if (prev == Piece.LAUNCHER) return Seg.FLIGHT;
         float dy = s[1] - e[1];
         float h = (float) Math.hypot(s[0] - e[0], s[2] - e[2]);
+        // a big climb: the marbles drop into a beer barrel and float up in bubbles (founder, Nov 16); a small one: escalator
+        if (dy > 0.6f) return Seg.BUBBLE;
         if (dy > 0.06f) return Seg.LIFT;
         if (dy < -0.8f) return Seg.PARACHUTE;
         if (dy < -0.25f && -dy > 0.6f * h) return Seg.FALLS;

@@ -25,6 +25,18 @@ public class Marble {
     public static final String[] PUB_EN = {"Cheers", "Last Orders", "Your Round", "Tab", "Chaser", "Shandy", "Cellar", "Snug", "Dregs", "Bitter"};
     public static final String[] PUB_ES = {"Ahorita", "Ya Mero", "Al Rato", "Ya Me Voy", "La del Estribo", "Salud", "Dinero", "Amor", "Tiempo", "La Cuenta"};
 
+    /** A race is mixed (a random split) or one weight class (founder, Nov 16: "in weight classes or random"). */
+    public enum Kind { MIXED, LIGHT, HEAVY, WONKY }
+
+    /** Ten marbles of one kind: a mixed race gets a random split with at least 2 of each; a class race, ten of that class. */
+    public static Marble[] field(long seed, Kind kind) {
+        if (kind == Kind.MIXED) return field(seed);
+        Cls c = kind == Kind.LIGHT ? Cls.LIGHT : kind == Kind.HEAVY ? Cls.HEAVY : Cls.WONKY;
+        Marble[] m = new Marble[10];
+        for (int i = 0; i < 10; i++) m[i] = new Marble(i, c, PUB_EN[i], PUB_ES[i]);
+        return m;
+    }
+
     /** Ten marbles with a random class split, at least 2 of each (founder, Nov 11), the same for the same seed. */
     public static Marble[] field(long seed) {
         java.util.Random r = new java.util.Random(seed * 31 + 7);

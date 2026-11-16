@@ -46,6 +46,7 @@ class FanActivity : Activity(), GLSurfaceView.Renderer {
     private var w = 1; private var h = 1
     private val look = floatArrayOf(0f, 0.8f, 0f); private val eye = floatArrayOf(1f, 1.6f, 1f)
     private val es get() = Prefs.spanish(this)
+    private var nextSfx = 0; private var lastClinkMs = 0L
 
     override fun onCreate(b: Bundle?) {
         super.onCreate(b)
@@ -111,9 +112,10 @@ class FanActivity : Activity(), GLSurfaceView.Renderer {
             "HELLO" -> lastHello = System.currentTimeMillis()
             "RACE" -> if (p.size >= 4) {
                 val seed = p[2].toLongOrNull() ?: return
-                val field = Marble.field(seed)
+                val field = Marble.field(seed, p.getOrNull(7)?.let { k -> runCatching { Marble.Kind.valueOf(k) }.getOrNull() } ?: Marble.Kind.MIXED)
                 p.getOrNull(4)?.split(',')?.forEach { kv -> val a = kv.split(':'); val id = a.getOrNull(0)?.toIntOrNull(); if (id != null && id in 0..9 && (a.getOrNull(1) ?: "").isNotEmpty()) field[id].fanName = a[1] }
                 val rc = Race(Route(Route.decode(p[3]), p.getOrNull(5) == "1", p.getOrNull(6)?.toIntOrNull() ?: 1), field, seed)
+                nextSfx = 0
                 race = rc; clockAt = System.currentTimeMillis(); clockT = 0f
                 picker.visibility = View.GONE; place.visibility = View.VISIBLE
                 status.text = if (es) "¡Arrancan!" else "They're off!"
@@ -134,6 +136,9 @@ class FanActivity : Activity(), GLSurfaceView.Renderer {
         val t = now()
         talk?.tick(t)
         if (talk?.speaking != true) music.duck = 1f
+        while (nextSfx < r.events.size && r.events[nextSfx].t <= t) { val e = r.events[nextSfx++]; when (e.type) {
+            Race.Ev.CLINK -> { val n = System.currentTimeMillis(); if (n - lastClinkMs > 90) { lastClinkMs = n; music.clink((0.15f + e.c / 100f * 0.7f).coerceAtMost(0.85f)) } }
+            Race.Ev.LAUNCH -> music.sneeze(); Race.Ev.SPLASH -> music.splash(); Race.Ev.MUGS -> music.magic(); Race.Ev.FINISH -> music.lastOrdersBell(); else -> {} } }
         val pl = r.placesAt(t)
         val mine = if (chosen >= 0) pl.indexOf(chosen) + 1 else 0
         place.text = (if (mine > 0) (if (es) "Tu canica: $mine°" else "Your marble: ${ord(mine)}") else (if (es) "1° " else "1st ") + r.marbles[pl[0]].name(es))

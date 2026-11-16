@@ -67,6 +67,9 @@ class BuildActivity : Activity(), GLSurfaceView.Renderer {
     private var loop = false; private var laps = 1; private var loopHinted = false
     private lateinit var loopBtn: TextView; private lateinit var lapRow: LinearLayout
     private val lapChips = ArrayList<TextView>()
+    // mixed or a weight class (founder, Nov 16)
+    private var kind = Marble.Kind.MIXED
+    private val kindChips = ArrayList<TextView>()
     private fun hasStart() = spots.any { it.placed.piece == Piece.START }
     // ---------- the place's memory (founder, Nov 16): save a track per bar; next visit, recognise the place ----------
     private var arConfig: Config? = null
@@ -125,7 +128,7 @@ class BuildActivity : Activity(), GLSurfaceView.Renderer {
             when (t.ref) {
                 "place" -> say(if (es) "WALT  Apunta a la marca del lugar que fotografiaste en ${t.venue}." else "WALT  Point at the place's mark you photographed at ${t.venue}.")
                 "card" -> say(if (es) "WALT  Apunta a la tarjeta de Marblation." else "WALT  Point at the Marblation start card.")
-                else -> say(if (es) "WALT  Apunta adonde estaba el barril y toca Set it." else "WALT  Point where the barrel was and tap Set it.")
+                else -> say(if (es) "WALT  Apunta adonde estaba la línea de salida y toca Set it." else "WALT  Point where the start line was and tap Set it.")
             }
             if (t.ref != "start") fallbackBtn.visibility = View.VISIBLE else choose(Piece.START)
         }, 800)
@@ -217,7 +220,7 @@ class BuildActivity : Activity(), GLSurfaceView.Renderer {
         val cardAt = markerAt["card"] ?: 0L
         if (System.currentTimeMillis() - cardAt < 60_000) markerPose["card"]?.let { saveTrack(v, n, "card", it); return }
         val st = spots.firstOrNull { it.placed.piece == Piece.START }?.placed
-        if (st == null) { ui.post { say(if (es) "WALT  Falta el barril de salida." else "WALT  The start barrel is missing.") }; return }
+        if (st == null) { ui.post { say(if (es) "WALT  Falta la línea de salida." else "WALT  The start line is missing.") }; return }
         saveTrack(v, n, "start", Tracks.pieceToPose(st.x, st.y, st.z, st.yaw))
     }
     private fun saveTrack(v: String, n: String, ref: String, refPose: Pose) {
@@ -230,7 +233,7 @@ class BuildActivity : Activity(), GLSurfaceView.Renderer {
         ui.post { music.set(); say(when (ref) {
             "place" -> if (es) "CHUY  ¡Guardada! La próxima vez en $v, apúntale a esa marca." else "CHUY  Saved! Next time at $v, just point at that mark."
             "card" -> if (es) "CHUY  ¡Guardada con la tarjeta! Déjala en su lugar." else "CHUY  Saved with the card! Leave it where it is."
-            else -> if (es) "CHUY  Guardada. La próxima vez, apunta adonde estaba el barril." else "CHUY  Saved. Next time, point where the barrel was." }) }
+            else -> if (es) "CHUY  Guardada. La próxima vez, apunta adonde estaba la línea de salida." else "CHUY  Saved. Next time, point where the start line was." }) }
     }
 
     // ---------- the race ----------
@@ -272,7 +275,7 @@ class BuildActivity : Activity(), GLSurfaceView.Renderer {
         root.addView(help, FrameLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT, Gravity.TOP or Gravity.END).apply { setMargins(m, Look.dpi(this@BuildActivity, 40f), m, 0) })
         saveBtn = Look.button(this, if (Prefs.spanish(this)) "💾 Guardar" else "💾 Save") { askSave() }.apply { minHeight = 0; textSize = 14f; setPadding(Look.dpi(context, 14f), Look.dpi(context, 8f), Look.dpi(context, 14f), Look.dpi(context, 8f)) }
         root.addView(saveBtn, FrameLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT, Gravity.TOP or Gravity.END).apply { setMargins(m, Look.dpi(this@BuildActivity, 40f), Look.dpi(this@BuildActivity, 72f), 0) })
-        fallbackBtn = Look.button(this, if (Prefs.spanish(this)) "Sin marca: ponla desde el barril" else "No mark? Lay it from the barrel") { loadByStart = true; fallbackBtn.visibility = View.GONE; choose(Piece.START); say(if (es) "WALT  Apunta adonde estaba el barril y toca Set it." else "WALT  Point where the barrel was and tap Set it.") }.apply { textSize = 14f; visibility = View.GONE }
+        fallbackBtn = Look.button(this, if (Prefs.spanish(this)) "Sin marca: ponla desde la salida" else "No mark? Lay it from the start line") { loadByStart = true; fallbackBtn.visibility = View.GONE; choose(Piece.START); say(if (es) "WALT  Apunta adonde estaba la línea de salida y toca Set it." else "WALT  Point where the start line was and tap Set it.") }.apply { textSize = 14f; visibility = View.GONE }
         root.addView(fallbackBtn, FrameLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT, Gravity.CENTER_HORIZONTAL or Gravity.TOP).apply { topMargin = Look.dpi(this@BuildActivity, 150f) })
 
         bubble = Look.text(this, "", 14f).apply {
@@ -306,7 +309,7 @@ class BuildActivity : Activity(), GLSurfaceView.Renderer {
             val mb = MarbleButton(this, p.family(es), col, wonky = p == Piece.MAGIC)
             mb.setOnClickListener {
                 // the start line is always set first (founder)
-                if (!hasStart() && p != Piece.START && replacing < 0) { choose(Piece.START); say(if (es) "WALT  Primero la línea de salida: el barril." else "WALT  The start line goes first: the barrel."); music.tick() }
+                if (!hasStart() && p != Piece.START && replacing < 0) { choose(Piece.START); say(if (es) "WALT  Primero la línea de salida." else "WALT  The start line goes first."); music.tick() }
                 else choose(p)
             }
             familyButtons[p] = mb
@@ -323,6 +326,14 @@ class BuildActivity : Activity(), GLSurfaceView.Renderer {
             lapChips += chip
             lapRow.addView(chip, LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f).apply { if (n > 1) marginStart = Look.dpi(this@BuildActivity, 8f) })
         }
+        val kindRow = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL }
+        val kinds = listOf(Marble.Kind.MIXED to (if (Prefs.spanish(this)) "Mixta" else "Mixed"), Marble.Kind.LIGHT to (if (Prefs.spanish(this)) "Ligeros" else "Lights"), Marble.Kind.HEAVY to (if (Prefs.spanish(this)) "Pesados" else "Heavies"), Marble.Kind.WONKY to (if (Prefs.spanish(this)) "Chuecos" else "Wonkies"))
+        for ((i, kv) in kinds.withIndex()) {
+            val chip = Look.button(this, kv.second) { kind = kv.first; paintKinds(); music.tick(); Diary.note(this, "RACE KIND ${kv.first}") }.apply { textSize = 13f; minHeight = Look.dpi(context, 40f); setPadding(Look.dpi(context, 6f), Look.dpi(context, 8f), Look.dpi(context, 6f), Look.dpi(context, 8f)) }
+            kindChips += chip
+            kindRow.addView(chip, LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f).apply { if (i > 0) marginStart = Look.dpi(this@BuildActivity, 6f) })
+        }
+        tray.addView(kindRow, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply { topMargin = Look.dpi(this@BuildActivity, 12f) })
         tray.addView(loopBtn, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply { topMargin = Look.dpi(this@BuildActivity, 12f) })
         tray.addView(lapRow, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply { topMargin = Look.dpi(this@BuildActivity, 8f) })
         tray.addView(Look.row(this, 12f, testBtn, setBtn, raceBtn), lp(top = 16f))
@@ -333,7 +344,7 @@ class BuildActivity : Activity(), GLSurfaceView.Renderer {
 
         setContentView(root)
         choose(Piece.START)
-        paintLaps()
+        paintLaps(); paintKinds()
         refreshCounter()
         if (!Prefs.tutorialSeen(this)) ui.postDelayed({ Tutorial.show(this, root) }, 600)
     }
@@ -384,6 +395,7 @@ class BuildActivity : Activity(), GLSurfaceView.Renderer {
         say(if (loop) (if (es) "CHUY  ¡Ya da la vuelta! ¿Cuántas vueltas?" else "CHUY  It goes all the way round! How many laps?") else (if (es) "WALT  La pista ya no regresa a la salida." else "WALT  The track no longer comes back to the start."))
         music.set(); paintLaps(); refreshCounter()
     }
+    private fun paintKinds() { kindChips.forEachIndexed { i, c -> c.background = if (i == kind.ordinal) Look.glass(this, 16f, 0x407FF3FF, Look.GHOST) else Look.glass(this, 16f) } }
     private fun paintLaps() {
         loopBtn.text = if (loop) (if (es) "🔁 Vuelta cerrada · toca para abrirla" else "🔁 Loop closed · tap to open it") else (if (es) "🔁 Cerrar la vuelta · regresa a la salida" else "🔁 Close the loop · back to the start")
         // its own colour (gold), so it never looks like the turn buttons
@@ -447,7 +459,7 @@ class BuildActivity : Activity(), GLSurfaceView.Renderer {
     private fun remark(p: Route.Placed) {
         val hi = p.y - (spots.firstOrNull()?.placed?.y ?: p.y)
         val en = when {
-            p.piece == Piece.START -> "The barrel! Ten marbles, one barrel, zero plan."
+            p.piece == Piece.START -> "The start line! Ten marbles, one line, zero plan."
             p.piece == Piece.FINISH -> "The bell! Somebody's going to win. Not me."
             p.piece == Piece.PORTAL_IN -> "A hatch in the floor? Where does it go, Walt?"
             p.piece == Piece.PORTAL_OUT -> "And out it comes there? Magic. Or plumbing."
@@ -470,7 +482,8 @@ class BuildActivity : Activity(), GLSurfaceView.Renderer {
             p.piece == Piece.MAGIC -> "¿Tarros de cerveza? Así sí."
             else -> "¿Ahí? Qué elegante."
         }
-        say("CHUY  " + if (es) esT else en)
+        // Chuy's Spanish jokes are off until they are written Spanish-first (founder: comedy rarely survives translation)
+        if (!es) say("CHUY  $en")
     }
 
     // ---------- Google AR ----------
@@ -614,7 +627,7 @@ class BuildActivity : Activity(), GLSurfaceView.Renderer {
         val f = cam.displayOrientedPose.zAxis
         val yaw = atan2(-f[0], -f[2]) + yawNudge
         val pc = if (replacing >= 0) spots[replacing].placed.piece else family
-        aimPlaced = Route.Placed(pc, pos[0], pos[1] + heightNudge, pos[2], yaw, wall, if (pc == Piece.START) scaleNudge else trackSize())
+        aimPlaced = Route.Placed(pc, pos[0], pos[1] + heightNudge, pos[2], yaw, wall, if (pc == Piece.START) scaleNudge else trackSize()).also { g -> if (replacing < 0) spots.lastOrNull()?.let { Route.orient(Route.exitOf(it.placed), g) } }
         aimWall = if (wall) p else null
     }
 
@@ -701,7 +714,7 @@ class BuildActivity : Activity(), GLSurfaceView.Renderer {
     // ---------- the race ----------
     private fun startRace() {
         val r0 = route ?: return
-        if (!r0.ready()) { say("WALT  " + (r0.problems.firstOrNull() ?: "Place the start barrel and the finish bell.")); return }
+        if (!r0.ready()) { say("WALT  " + (r0.problems.firstOrNull() ?: "Place the start line, then close the loop or place the bell.")); return }
         val blinking = spots.withIndex().filter { it.value.drifted }.map { it.index + 1 }
         if (blinking.isNotEmpty() && System.currentTimeMillis() > raceAnywayUntil) {
             raceAnywayUntil = System.currentTimeMillis() + 5000
@@ -712,7 +725,7 @@ class BuildActivity : Activity(), GLSurfaceView.Renderer {
         val seed = System.currentTimeMillis()
         val placedNow = spots.map { it.placed }
         val rt = Route(placedNow, loop, laps)
-        val field = Marble.field(seed)
+        val field = Marble.field(seed, kind)
         for ((id, n) in fanPicks) if (n.isNotEmpty()) field[id].fanName = n
         race = Race(rt, field, seed)
         stage.buildRoute(rt)
@@ -730,11 +743,12 @@ class BuildActivity : Activity(), GLSurfaceView.Renderer {
         if (Prefs.music(this)) music.startTune()
         music.barrel()
         val picks = fanPicks.entries.joinToString(",") { "${it.key}:${it.value}" }
-        link.broadcast("RACE", "$seed", Route.encode(placedNow), picks, if (loop) "1" else "0", "$laps")
-        Diary.note(this, "RACE seed $seed · " + (if (loop) "loop $laps lap(s) · " else "") + "${rt.pieces.size} pieces · %.1f m · %.0f s · order ${race!!.order.joinToString(" ")}".format(rt.length, race!!.duration))
+        link.broadcast("RACE", "$seed", Route.encode(placedNow), picks, if (loop) "1" else "0", "$laps", kind.name)
+        Diary.note(this, "RACE seed $seed · ${kind.name.lowercase()} · " + (if (loop) "loop $laps lap(s) · " else "") + "${rt.pieces.size} pieces · %.1f m · %.0f s · order ${race!!.order.joinToString(" ")}".format(rt.length, race!!.duration))
     }
 
     private var lastClock = 0L
+    private var lastClinkMs = 0L
     private fun raceTick(t: Float) {
         val rc = race ?: return
         if (mode != Mode.RACE) return
@@ -751,6 +765,7 @@ class BuildActivity : Activity(), GLSurfaceView.Renderer {
                 Race.Ev.SPLASH -> music.splash()
                 Race.Ev.MUGS -> music.magic()
                 Race.Ev.TIGHT_PACK -> { music.clink(0.5f); music.clink(0.35f) }
+                Race.Ev.CLINK -> { val nowMs = System.currentTimeMillis(); if (nowMs - lastClinkMs > 90) { lastClinkMs = nowMs; music.clink((0.15f + e.c / 100f * 0.7f).coerceAtMost(0.85f)) } }
                 Race.Ev.FINISH -> music.lastOrdersBell()
                 else -> {}
             }

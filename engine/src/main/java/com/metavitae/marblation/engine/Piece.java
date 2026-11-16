@@ -10,7 +10,7 @@ import java.util.List;
  * Pieces never stretch (founder); only the connectors between them do, and only in length.
  */
 public enum Piece {
-    START("Barrel Start", "Start", null, "Barril de salida", "Salida"),
+    START("Start Line", "Start", null, "Línea de salida", "Salida"),
     MOTOR("Corkscrew Lift", "Motor", null, "Elevador sacacorchos", "Motor"),
     PORTAL_IN("Cellar Hatch", "Portal", Marble.Cls.HEAVY, "Escotilla del sótano", "Portal"),
     PORTAL_OUT("Dumbwaiter Hatch", "Portal", Marble.Cls.HEAVY, "Montaplatos", "Portal"),
@@ -30,6 +30,9 @@ public enum Piece {
 
     /** True for pieces that bring the pack back together (founder: the marbles keep getting closer at random times). */
     public boolean regroups() { return this == MOTOR || this == WATERFALL; }
+
+    /** Either end can be the entrance (founder, Nov 16): whichever end is nearer the previous piece; the other is the exit. */
+    public boolean twoWay() { return this == MOTOR || this == ORBIT || this == MAGIC || this == FINISH; }
 
     /** Marbles turn into beer mugs on this piece. */
     public boolean mugs() { return this == MAGIC; }
@@ -65,14 +68,16 @@ public enum Piece {
                 break;
             }
             case ORBIT: {
-                p.add(new float[]{0, 0.07f, -0.30f});
-                int n = 64; float r = 0.16f;
-                // two and a half turns, from the near side round to the far side
+                // the Lazy Susan, inclined (founder, Nov 16): a tilted ring (28 degrees) that also drops 0.18 m over its
+                // two and a half turns, so the marbles pick up speed round it
+                p.add(new float[]{0, 0.30f, -0.32f});
+                int n = 72; float r = 0.17f; double tilt = Math.toRadians(28);
                 for (int i = 0; i <= n; i++) {
                     float a = (float) (-Math.PI / 2 + 5 * Math.PI * i / n);
-                    p.add(new float[]{r * (float) Math.cos(a), 0.07f, r * (float) Math.sin(a)});
+                    float x = r * (float) Math.cos(a), z = r * (float) Math.sin(a);
+                    p.add(new float[]{x, 0.27f - 0.18f * i / n + z * (float) Math.tan(tilt) * 0.5f, z});
                 }
-                p.add(new float[]{0, 0.07f, 0.32f});
+                p.add(new float[]{0, 0.08f, 0.34f});
                 break;
             }
             case MAGIC: {

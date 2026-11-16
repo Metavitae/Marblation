@@ -15,7 +15,7 @@ public class Race {
     /** Most races last at most this long; very long routes run faster to fit. */
     public static final float MAX_SECONDS = 150f;
 
-    public enum Ev { LAP, START, LEAD_CHANGE, CLIMB, PORTAL_IN, PORTAL_OUT, LAUNCH, SPLASH, TIGHT_PACK, RUNAWAY, LAST_COMEBACK, WONKY_LINE, MUGS, LAST_STRETCH, PHOTO_FINISH, FINISH, QUIET }
+    public enum Ev { CLINK, LAP, START, LEAD_CHANGE, CLIMB, PORTAL_IN, PORTAL_OUT, LAUNCH, SPLASH, TIGHT_PACK, RUNAWAY, LAST_COMEBACK, WONKY_LINE, MUGS, LAST_STRETCH, PHOTO_FINISH, FINISH, QUIET }
 
     public static class Event {
         public final float t; public final Ev type; public final int a, b, c;
@@ -38,6 +38,11 @@ public class Race {
     private float pace;
     /** Slower than real marbles, so a bar can follow them (beauty and wonder first). */
     public static final float CALM = 0.8f;
+    /** Gravity, slowed so a bar can follow it (marbles still speed up downhill and slow on the flat). */
+    public static final float G = 9.81f * 0.3f;
+    public static final float VMAX = 2.4f;
+    /** The start gate lifts after this long; everyone leaves together. */
+    public static final float GATE = 0.8f;
 
     public Race(Route route, Marble[] marbles, long seed) {
         this.route = route; this.marbles = marbles; this.seed = seed;
@@ -59,6 +64,7 @@ public class Race {
         float v;
         switch (sg) {
             case LIFT: v = 0.32f; break;
+            case BUBBLE: v = c == Marble.Cls.LIGHT ? 0.39f : c == Marble.Cls.HEAVY ? 0.35f : 0.37f; break;
             case FALLS: v = c == Marble.Cls.HEAVY ? 1.08f : c == Marble.Cls.LIGHT ? 1.04f : 1.06f; break;
             case PARACHUTE: v = c == Marble.Cls.HEAVY ? 0.48f : c == Marble.Cls.LIGHT ? 0.36f : 0.42f; break;
             case FLIGHT: v = c == Marble.Cls.LIGHT ? 1.45f : c == Marble.Cls.HEAVY ? 1.2f : 1.3f; break;
@@ -86,19 +92,25 @@ public class Race {
             }
         }
         if (c == Marble.Cls.WONKY) v *= wob;
-        return v * pace * CALM;
+        return v * CALM;
     }
 
     private void run() {
         Random r = new Random(seed);
+        float[] lastClink = new float[N]; java.util.Arrays.fill(lastClink, -9f);
         float[] s = new float[N], v = new float[N], lane = new float[N], laneGoal = new float[N], wob = new float[N], wobT = new float[N], laneT = new float[N];
         boolean[] done = new boolean[N];
         float half = Route.CLASSIC / 2;
+        // the line-up (founder, Nov 16): all ten side by side just behind the start line, held by the gate, let out together
+        float s0 = Math.max(0.01f, route.startLineS - 0.03f);
+        float hw0 = route.halfWidth(s0);
+        java.util.List<Integer> grid = new java.util.ArrayList<>(); for (int i = 0; i < N; i++) grid.add(i);
+        java.util.Collections.shuffle(grid, r);
         for (int i = 0; i < N; i++) {
-            // ten in the barrel, a few centimetres apart, spread across the width
-            s[i] = 0.02f + 0.035f * (i / 3) + r.nextFloat() * 0.01f;
-            lane[i] = laneGoal[i] = -half * 0.6f + (half * 1.2f) * (i % 3) / 2f;
-            wob[i] = 1f; v[i] = 0.2f;
+            float room0 = Math.max(0, hw0 - 0.027f);
+            s[i] = s0;
+            lane[i] = laneGoal[i] = -room0 + 2 * room0 * grid.get(i) / (N - 1f);
+            wob[i] = 1f; v[i] = 0f;
         }
         Arrays.fill(finishTime, -1);
         int finishedCount = 0;
@@ -113,15 +125,27 @@ public class Race {
         while (t < limit) {
             for (int i = 0; i < N; i++) {
                 if (done[i] && s[i] >= route.raceEnd - 0.01f) { v[i] = 0; continue; }
+                if (t < GATE) { v[i] = 0; continue; }   // the gate is still down
                 Marble m = marbles[i];
                 wobT[i] -= dt;
                 if (wobT[i] <= 0) { wob[i] = 0.85f + 0.3f * r.nextFloat(); wobT[i] = 0.4f + 0.4f * r.nextFloat(); }
-                float goal = targetSpeed(m, s[i], r, wob[i]) * (0.97f + 0.06f * r.nextFloat());
-                // the pack keeps coming back together on the regrouping pieces (founder)
                 int idx = route.index(s[i]);
                 Route.Seg sg = route.seg[Math.min(idx + 1, route.seg.length - 1)];
-                boolean regroup = sg == Route.Seg.FALLS || sg == Route.Seg.LIFT || (sg == Route.Seg.PIECE && route.pieces.get(route.owner[Math.min(idx + 1, route.owner.length - 1)]).piece.regroups());
-                if (regroup && !done[i]) {
+                Route.Placed onPiece = sg == Route.Seg.PIECE ? route.pieces.get(route.owner[Math.min(idx + 1, route.owner.length - 1)]) : null;
+                boolean physical = physical(sg, onPiece);
+                float goal = physical ? v[i] : targetSpeed(m, s[i], r, wob[i]) * (0.97f + 0.06f * r.nextFloat());
+                if (physical) {
+                    // mostly physics (founder, Nov 16): a rolling ball speeds up downhill, slows on the flat and uphill
+                    float sl = route.slope(s[i]);
+                    float mu = 0.02f, drag = m.cls == Marble.Cls.HEAVY ? 0.028f : m.cls == Marble.Cls.LIGHT ? 0.05f : 0.034f;
+                    float a = -G * sl * (5f / 7f) - mu * G - drag * v[i] * v[i];
+                    if (m.cls == Marble.Cls.WONKY) a *= wob[i];
+                    if (sg == Route.Seg.FLIGHT) a = -G * sl;   // in the air: gravity only
+                    v[i] = Math.max(0.08f, Math.min(VMAX, v[i] + a * dt));
+                    goal = v[i];
+                }
+                boolean regroup = sg == Route.Seg.FALLS || sg == Route.Seg.LIFT || sg == Route.Seg.BUBBLE || (sg == Route.Seg.PIECE && route.pieces.get(route.owner[Math.min(idx + 1, route.owner.length - 1)]).piece.regroups());
+                if (regroup && !done[i] && !physical) {
                     float lead = 0; for (int k = 0; k < N; k++) if (!done[k]) lead = Math.max(lead, s[k]);
                     float gap = lead - s[i];
                     goal *= gap < 0.02f ? 0.9f : 1f + 0.6f * Math.min(1f, gap / 1.0f);
@@ -131,6 +155,10 @@ public class Race {
                     if (k == i) continue;
                     float ds = s[k] - s[i];
                     if (ds > 0 && ds < 0.05f && Math.abs(lane[k] - lane[i]) < 0.045f) {
+                        // a knock: the one behind gives some speed to the one in front, with a clink (founder: the sound
+                        // of marbles clashing)
+                        float hit = v[i] - v[k];
+                        if (hit > 0.04f && t - lastClink[i] > 0.25f) { events.add(new Event(t, Ev.CLINK, i, k, (int) Math.min(100, hit * 120))); lastClink[i] = t; if (physical) { v[k] = Math.min(VMAX, v[k] + hit * 0.6f); v[i] -= hit * 0.6f; } }
                         goal = Math.min(goal, v[k] * 0.98f);
                         float hw = route.halfWidth(s[i]);
                         laneGoal[i] = lane[k] > lane[i] ? -hw * 0.7f : hw * 0.7f;
@@ -141,13 +169,15 @@ public class Race {
                 float room = Math.max(0, hwNow - m.radius() - 0.004f);
                 if (laneT[i] <= 0) { laneGoal[i] = (r.nextFloat() * 2 - 1) * room; laneT[i] = 1f + r.nextFloat() * 1.2f; }
                 laneGoal[i] = Math.max(-room, Math.min(room, laneGoal[i]));
-                v[i] += (goal - v[i]) * Math.min(1f, dt * 3f);
+                if (physical) v[i] = Math.min(v[i], goal); else v[i] += (goal - v[i]) * Math.min(1f, dt * 3f);
                 lane[i] += (laneGoal[i] - lane[i]) * Math.min(1f, dt * 1.5f);
                 lane[i] = Math.max(-room, Math.min(room, lane[i]));
                 float before = s[i];
-                s[i] = Math.min(route.raceEnd, s[i] + v[i] * dt);
+                s[i] = Math.min(route.raceEnd, s[i] + v[i] * dt * pace);
                 // event triggers along the path
                 Route.Seg was = segAt(before), now = segAt(s[i]);
+                // launched out of each piece with the speed that covers the next connector's rise and length (founder)
+                if (was != now && (now == Route.Seg.RAIL || now == Route.Seg.FLIGHT)) v[i] = Math.max(v[i], launch(s[i], now, m));
                 if (was != Route.Seg.TRANSIT && now == Route.Seg.TRANSIT) { events.add(new Event(t, Ev.PORTAL_IN, i, -1, -1)); lastEvent = t; }
                 if (was == Route.Seg.TRANSIT && now != Route.Seg.TRANSIT) events.add(new Event(t, Ev.PORTAL_OUT, i, -1, -1));
                 if (was != Route.Seg.FLIGHT && now == Route.Seg.FLIGHT && rank(prevOrder, i) < 3) { events.add(new Event(t, Ev.LAUNCH, i, -1, -1)); lastEvent = t; }
@@ -192,6 +222,26 @@ public class Race {
             for (int i : ord) if (!done[i]) { order[finishedCount++] = i; finishTime[i] = t; done[i] = true; }
         }
         duration = frames.size() / HZ;
+    }
+
+    /** Pieces and connectors that follow physics; lifts, portals, parachutes, launch noses and magic keep their own rules. */
+    private static boolean physical(Route.Seg sg, Route.Placed p) {
+        switch (sg) {
+            case RAIL: case FALLS: case FLIGHT: return true;
+            case PIECE: return p != null && (p.piece == Piece.START || p.piece == Piece.ORBIT || p.piece == Piece.FINISH || p.piece == Piece.WATERFALL || (p.piece == Piece.MOTOR && p.reversed));
+            default: return false;
+        }
+    }
+
+    /** The speed a marble leaves with into this connector: enough for its rise and its length, a little spare. */
+    private float launch(float s, Route.Seg kind, Marble m) {
+        int i0 = route.index(s) + 1, i1 = i0;
+        while (i1 + 1 < route.seg.length && route.seg[i1 + 1] == kind) i1++;
+        float len = route.ps[i1] - route.ps[Math.min(i0, i1)];
+        float rise = 0; for (int k = i0; k <= i1; k++) rise = Math.max(rise, route.py[k] - route.py[Math.max(0, i0 - 1)]);
+        float mu = 0.02f;
+        float need = (float) Math.sqrt(Math.max(0.04f, 2f * G * rise + 2f * mu * G * len * (7f / 5f) + (kind == Route.Seg.FLIGHT ? 0.4f : 0.1f)));
+        return Math.min(VMAX, need * (m.cls == Marble.Cls.LIGHT ? 1.06f : 1.05f));
     }
 
     private Route.Seg segAt(float s) { int i = route.index(s); return route.seg[Math.min(i + 1, route.seg.length - 1)]; }

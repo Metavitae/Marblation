@@ -101,6 +101,21 @@ public class Tests {
         for (int c = 0; c < 3; c++) { float w = wins[c] / 1.2f, m = count[c] / 12f; fair &= Math.abs(w - m) <= 15; fd.append(String.format("%s %.0f%% wins / %.0f%% marbles  ", Marble.Cls.values()[c].en, w, m)); }
         check("no class owns the race", fair, fd.toString().trim());
 
+        // the line-up: all ten side by side at the start, none moves before the gate, and they leave together
+        Race lu = new Race(new Route(bar(4)), Marble.field(4), 4);
+        float[] f0 = lu.frames.get(0); float sMin = 9, sMax = -9; for (float v0 : f0) { sMin = Math.min(sMin, v0); sMax = Math.max(sMax, v0); }
+        int gateFrame = (int) (Race.GATE * Race.HZ) - 2; float[] fg = lu.frames.get(gateFrame); boolean still = true; for (int k = 0; k < 10; k++) still &= Math.abs(fg[k] - f0[k]) < 1e-5f;
+        check("the start is a line-up: all ten side by side, held by the gate", sMax - sMin < 1e-4f && still, String.format("spread %.3f m along the track", sMax - sMin));
+
+        // weight-class races (founder, Nov 16): ten of one class, and they race to the end too
+        boolean classes = true; StringBuilder cd = new StringBuilder();
+        for (Marble.Kind k : new Marble.Kind[]{Marble.Kind.LIGHT, Marble.Kind.HEAVY, Marble.Kind.WONKY}) {
+            Marble[] f = Marble.field(5, k); Race cr = new Race(new Route(bar(5)), f, 5);
+            boolean one = true; for (Marble mm : f) one &= mm.cls == f[0].cls;
+            classes &= one && cr.allReached; cd.append(String.format("%s %.0f s  ", k, cr.duration));
+        }
+        check("weight-class races: ten of one class, all finish", classes, cd.toString().trim());
+
         // 3. classes: at least 2 of each, every night
         boolean split = true;
         for (long sd = 0; sd < 300; sd++) { int[] n = new int[3]; for (Marble m : Marble.field(sd)) n[m.cls.ordinal()]++; split &= n[0] >= 2 && n[1] >= 2 && n[2] >= 2; }
@@ -108,6 +123,7 @@ public class Tests {
 
         // 4. connectors come from the room
         check("going up is an escalator", Route.kindFor(Piece.MAGIC, new float[]{0, 0, 0}, new float[]{1, 0.5f, 0}) == Route.Seg.LIFT, "");
+        check("a big climb is a bubble barrel", Route.kindFor(Piece.MAGIC, new float[]{0, 0, 0}, new float[]{0.5f, 1.2f, 0}) == Route.Seg.BUBBLE, "");
         check("a big drop is a parachute fall", Route.kindFor(Piece.MAGIC, new float[]{0, 2, 0}, new float[]{0.5f, 0.3f, 0}) == Route.Seg.PARACHUTE, "");
         check("a steep drop is a waterfall", Route.kindFor(Piece.MAGIC, new float[]{0, 1, 0}, new float[]{0.4f, 0.4f, 0}) == Route.Seg.FALLS, "");
         check("across is a rail", Route.kindFor(Piece.MAGIC, new float[]{0, 1, 0}, new float[]{2, 0.95f, 0}) == Route.Seg.RAIL, "");
