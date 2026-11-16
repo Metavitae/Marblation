@@ -43,8 +43,9 @@ class Stage {
     private var builtFor: Route? = null
     private val m = FloatArray(16); private val tmp = FloatArray(16)
 
-    fun init() {
-        shade.init()
+    fun init(withCamera: Boolean = false) {
+        shade.init(withCamera)
+        shade.metals = setOf(Pal.brass); shade.glasses = setOf(GLASS, Pal.water)
         for (p in Piece.values()) pieceMesh[p] = buildPiece(p)
         ball = Builder().apply { ball(1f) }.build()
         // the marbles' look (founder's pick, Nov 16): the class sets the material, the theme sets the paint
@@ -505,9 +506,9 @@ class Stage {
             Matrix.scaleM(m, 0, rad, rad, rad)
             when (mb.cls) {
                 // Light: clear glass tinted like the pub's stained glass, little air bubbles inside
-                Marble.Cls.LIGHT -> { shade.draw(bubbles, m, view, proj, Pal.white, floatArrayOf(0.2f, 0.2f, 0.2f), 0.7f); shade.draw(ball, m, view, proj, col, glow, 0.45f, spec = 1.2f) }
+                Marble.Cls.LIGHT -> { shade.draw(bubbles, m, view, proj, Pal.white, floatArrayOf(0.2f, 0.2f, 0.2f), 0.7f); shade.draw(ball, m, view, proj, col, glow, 0.7f, spec = 1.4f, mat = Shade.GLASS) }
                 // Heavy: a brass ball bearing with a painted beer-label band in its colour
-                Marble.Cls.HEAVY -> { shade.draw(ball, m, view, proj, Pal.brass, Pal.brassGlow, spec = 1.3f); shade.draw(band, m, view, proj, col, glow, spec = 0.3f); shade.draw(bandStripe, m, view, proj, Pal.foam, Shade.NONE, spec = 0.2f) }
+                Marble.Cls.HEAVY -> { shade.draw(ball, m, view, proj, Pal.brass, Shade.NONE, spec = 1.3f, mat = Shade.METAL); shade.draw(band, m, view, proj, col, glow, spec = 0.3f); shade.draw(bandStripe, m, view, proj, Pal.foam, Shade.NONE, spec = 0.2f) }
                 // Wonkies Funkies: a painted clay egg, matte, with polka dots
                 Marble.Cls.WONKY -> { shade.draw(egg, m, view, proj, col, glow, spec = 0.08f); shade.draw(dots, m, view, proj, Pal.foam, Shade.NONE, spec = 0.05f) }
             }

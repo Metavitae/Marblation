@@ -98,7 +98,7 @@ class BuildActivity : Activity(), GLSurfaceView.Renderer {
     private val stage = Stage()
     private var tex = 0; private var bgProg = 0
     private val quad: FloatBuffer = fb(floatArrayOf(-1f, -1f, 1f, -1f, -1f, 1f, 1f, 1f)); private val uv: FloatBuffer = fb(FloatArray(8))
-    private val view = FloatArray(16); private val proj = FloatArray(16)
+    private val view = FloatArray(16); private val proj = FloatArray(16); private val uvArr = FloatArray(8)
     private var w = 1; private var h = 1
     private val camPos = FloatArray(3)
     @Volatile private var aimHit: HitResult? = null
@@ -540,7 +540,7 @@ class BuildActivity : Activity(), GLSurfaceView.Renderer {
         GLES20.glTexParameteri(GLES11Ext.GL_TEXTURE_EXTERNAL_OES, GLES20.GL_TEXTURE_MAG_FILTER, GLES20.GL_LINEAR)
         bgProg = Shade.program("attribute vec2 p; attribute vec2 t; varying vec2 v; void main(){ v=t; gl_Position=vec4(p,0.0,1.0); }",
             "#extension GL_OES_EGL_image_external : require\nprecision mediump float; varying vec2 v; uniform samplerExternalOES s; void main(){ gl_FragColor=vec4(texture2D(s,v).rgb,1.0); }")
-        stage.init()
+        stage.init(withCamera = true)
     }
     override fun onSurfaceChanged(g: GL10?, width: Int, height: Int) { w = width; h = height; GLES20.glViewport(0, 0, w, h); session?.setDisplayGeometry(windowManager.defaultDisplay.rotation, w, h) }
 
@@ -552,6 +552,7 @@ class BuildActivity : Activity(), GLSurfaceView.Renderer {
             val frame = s.update()
             if (frame.hasDisplayGeometryChanged()) { quad.position(0); uv.position(0); frame.transformCoordinates2d(Coordinates2d.OPENGL_NORMALIZED_DEVICE_COORDINATES, quad, Coordinates2d.TEXTURE_NORMALIZED, uv) }
             if (frame.timestamp != 0L) drawCamera()
+            uv.position(0); uv.get(uvArr); uv.position(0); stage.shade.setEnv(tex, uvArr, w, h)
             val cam = frame.camera
             if (cam.trackingState != TrackingState.TRACKING) { postLabels(emptyList(), lost = true); return }
             cam.getViewMatrix(view, 0); cam.getProjectionMatrix(proj, 0, 0.03f, 60f)

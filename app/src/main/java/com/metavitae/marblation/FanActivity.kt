@@ -156,7 +156,7 @@ class FanActivity : Activity(), GLSurfaceView.Renderer {
 
     // ---------- 3D: the race seen by a camera that follows the leading pack (the start of the TV angles) ----------
     override fun onSurfaceCreated(g: GL10?, c: EGLConfig?) { GLES20.glClearColor(0.09f, 0.055f, 0.035f, 1f); stage.init() }
-    override fun onSurfaceChanged(g: GL10?, width: Int, height: Int) { w = width; h = height; GLES20.glViewport(0, 0, w, h) }
+    override fun onSurfaceChanged(g: GL10?, width: Int, height: Int) { w = width; h = height; GLES20.glViewport(0, 0, w, h); stage.shade.setEnv(0, null, w, h) }
     override fun onDrawFrame(g: GL10?) {
         GLES20.glClear(GLES20.GL_COLOR_BUFFER_BIT or GLES20.GL_DEPTH_BUFFER_BIT)
         val r = race ?: return
