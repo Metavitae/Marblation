@@ -66,6 +66,6 @@ class LabActivity : Activity() {
         val mark = when (ok) { true -> "✓  "; false -> "✗  "; null -> "" }
         col.addView(Look.text(this, mark + s, if (big) 17f else 13f, big, when (ok) { true -> 0xFF8CF5A8.toInt(); false -> Look.WARN; null -> 0xFFFFFFFF.toInt() }), lp(if (big) 20f else 6f))
     }
-    private fun lp(top: Float) = LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply { topMargin = Look.dpi(this, top) }
+    private fun lp(top: Float) = LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply { topMargin = Look.dpi(this@LabActivity, top) }
     override fun onDestroy() { super.onDestroy(); tts?.shutdown() }
 }
