@@ -116,22 +116,16 @@ public class Tests {
         for (Route.Connector c : rt.connectors) if (c.kind == Route.Seg.TRANSIT) transit = true;
         check("a portal pair hides the marble between the hatches", transit, "");
 
-        // widths: the room decides, and they never jump
-        check("a long flat run is a sprint lane", Route.widthFor(Route.Seg.RAIL, new float[]{0, 1, 0}, new float[]{2, 1.1f, 0}) == Route.SPRINT, "");
-        check("a short run is classic", Route.widthFor(Route.Seg.RAIL, new float[]{0, 1, 0}, new float[]{0.6f, 1, 0}) == Route.CLASSIC, "");
+        // one size for everything, set by the start (founder, Nov 16)
+        List<Route.Placed> sized = bar(11); for (Route.Placed pl : sized) { if (pl.piece == Piece.START) pl.scale = 2.2f; else pl.scale = 1f + (pl.x % 1 + 1) % 1; }
+        Route sr = new Route(sized); boolean sameSize = true, wide = true;
+        for (Route.Placed pl : sr.pieces) sameSize &= Math.abs(pl.size() - 2.2f) < 1e-4f;
+        for (Route.Connector c : sr.connectors) wide &= Math.abs(c.width - Route.CLASSIC * 2.2f) < 1e-4f;
+        check("every piece is the start's size", sameSize, "start 2.2x");
+        check("every connector has the start's width", wide, String.format("%.3f m", Route.CLASSIC * 2.2f));
         check("never single file: a waterfall is at least two abreast", Route.widthFor(Route.Seg.FALLS, new float[]{0, 1, 0}, new float[]{0.3f, 0.4f, 0}) >= Route.CLASSIC, "");
-        float jump = 0; boolean three = false; java.util.Set<Float> seen = new java.util.HashSet<>();
-        for (long sd = 1; sd <= 40; sd++) { Route r = new Route(bar(sd)); for (Route.Connector c : r.connectors) seen.add(c.width);
-            for (int k = 1; k < r.wd.length; k++) { float ds = r.ps[k] - r.ps[k - 1]; if (ds > 1e-4f) jump = Math.max(jump, Math.abs(r.wd[k] - r.wd[k - 1]) / ds); } }
-        three = seen.contains(Route.SPRINT) && seen.contains(Route.CLASSIC) && !seen.contains(Route.SINGLE);
-        check("sprint and classic widths turn up, single file never", three, seen.toString());
-        // the connectors set the pieces' size: no piece is narrower than the connectors either side of it
-        float narrowest = 9;
-        for (long sd = 1; sd <= 40; sd++) { Route r = new Route(bar(sd)); for (int i = 0; i < r.pieces.size(); i++) for (Route.Connector c : r.connectors) if (c.from == i || c.to == i) narrowest = Math.min(narrowest, Route.CLASSIC * r.pieces.get(i).size() - c.width); }
-        check("pieces grow to match their widest connector", narrowest >= -1e-4f, String.format("worst %.3f m", narrowest));
-        check("widths change gradually, never a sudden funnel", jump <= (Route.SPRINT - Route.SINGLE) / Route.WIDTH_CHANGE + 0.01f, String.format("steepest %.2f m per m", jump));
-        // more room, more racing: overtakes per metre on sprint lanes vs single file
-        float[] ov = overtakes(); check("on rails, sprint lanes give more overtakes than classic ones", ov[0] > ov[1], String.format("%.2f vs %.2f overtakes per metre", ov[0], ov[1]));
+        Race sizedRace = new Race(sr, Marble.field(11), 11);
+        check("a big track still races to the end", sizedRace.allReached, String.format("%.0f m, %.0f s", sr.length, sizedRace.duration));
         // size: a piece twice as big has a path twice as long, same shape
         Route.Placed small = new Route.Placed(Piece.ORBIT, 0, 0, 0, 0, false), big = new Route.Placed(Piece.ORBIT, 0, 0, 0, 0, false, 2f);
         float[] a0 = small.world(Piece.ORBIT.path().get(0)), b0 = big.world(Piece.ORBIT.path().get(0));

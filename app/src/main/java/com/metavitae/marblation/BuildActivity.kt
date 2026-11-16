@@ -193,7 +193,7 @@ class BuildActivity : Activity(), GLSurfaceView.Renderer {
 
     private fun choose(p: Piece) {
         if (replacing < 0) family = p
-        yawNudge = 0f; heightNudge = 0f; if (replacing < 0) scaleNudge = 1f
+        yawNudge = 0f; heightNudge = 0f; if (replacing < 0) scaleNudge = trackSize()
         val moving = replacing >= 0
         keepBtn.visibility = if (moving && spots.getOrNull(replacing)?.drifted == true) View.VISIBLE else View.GONE
         removeBtn.visibility = if (moving) View.VISIBLE else View.GONE; cancelBtn.visibility = if (moving) View.VISIBLE else View.GONE
@@ -211,7 +211,9 @@ class BuildActivity : Activity(), GLSurfaceView.Renderer {
             else "${p.family(es)} › " + p.title(es) + " · " + tip) + sizeNote()
     }
 
-    private fun sizeNote() = if (kotlin.math.abs(scaleNudge - 1f) > 0.04f) "  ·  size ×%.1f".format(scaleNudge) else ""
+    /** The whole track's size: the start's (founder: keep the sizes equal, the start defines the rest). */
+    private fun trackSize() = spots.firstOrNull { it.placed.piece == Piece.START }?.placed?.scale ?: scaleNudge
+    private fun sizeNote() = if (kotlin.math.abs(trackSize() - 1f) > 0.04f) (if (es) "  ·  tamaño de la pista ×%.1f" else "  ·  track size ×%.1f").format(trackSize()) else ""
 
     /** The next kind of piece nobody has used yet, so a first track gets some variety (founder used only motors at first). */
     /** "Connect to start": the last piece joins back to the start line; tap again to open the track. */
@@ -251,7 +253,7 @@ class BuildActivity : Activity(), GLSurfaceView.Renderer {
     private fun cancelMove() { replacing = -1; choose(family); refreshCounter() }
     private fun select(i: Int) {
         if (mode != Mode.BUILD || i !in spots.indices) return
-        replacing = i; scaleNudge = spots[i].placed.scale
+        replacing = i; scaleNudge = trackSize()
         choose(spots[i].placed.piece)
         music.tick()
         say(if (es) "Pieza ${i + 1}: apunta a su nuevo lugar y toca Set it. Pellizca para cambiar el tamaño." else "Piece ${i + 1}: point at its new place and tap Set it. Pinch to change its size.")
@@ -390,7 +392,7 @@ class BuildActivity : Activity(), GLSurfaceView.Renderer {
                 stage.drawPiece(sp.placed, view, proj, warn = blink)
                 sp.wall?.let { wl -> stage.drawBracket(wl, sp.placed, view, proj) }
             }
-            if (r != null) { stage.drawConnectors(view, proj, preview = mode == Mode.BUILD || mode == Mode.TEST); stage.drawFloaters(view, proj, now / 1000f); stage.drawSpectacle(view, proj, now / 1000f) }
+            if (r != null) { stage.drawConnectors(view, proj, preview = mode == Mode.BUILD || mode == Mode.TEST); stage.drawFloaters(view, proj, now / 1000f); stage.drawSpectacle(view, proj, now / 1000f, if (mode == Mode.RACE) race else null, (now - raceT0) / 1000f) }
             stage.gateUp = if (mode == Mode.RACE) ((now - raceT0) / 800f).coerceIn(0f, 1f) else if (mode == Mode.DONE) 1f else 0f
             if (mode == Mode.BUILD) aimPlaced?.let { stage.drawPiece(it, view, proj, ghost = true) }
             when (mode) {
@@ -434,7 +436,7 @@ class BuildActivity : Activity(), GLSurfaceView.Renderer {
         val f = cam.displayOrientedPose.zAxis
         val yaw = atan2(-f[0], -f[2]) + yawNudge
         val pc = if (replacing >= 0) spots[replacing].placed.piece else family
-        aimPlaced = Route.Placed(pc, pos[0], pos[1] + heightNudge, pos[2], yaw, wall, scaleNudge)
+        aimPlaced = Route.Placed(pc, pos[0], pos[1] + heightNudge, pos[2], yaw, wall, if (pc == Piece.START) scaleNudge else trackSize())
         aimWall = if (wall) p else null
     }
 
@@ -453,7 +455,7 @@ class BuildActivity : Activity(), GLSurfaceView.Renderer {
         Diary.note(this, (if (idx >= 0) "MOVE piece ${idx + 1}" else "SET piece ${spots.size}") + " ${pl.piece} at %.2f %.2f %.2f yaw %.0f size %.1f %s %s".format(pl.x, pl.y, pl.z, Math.toDegrees(pl.yaw.toDouble()), pl.scale, if (pl.onWall) "wall" else "surface", kind))
         ui.post {
             music.set(); remark(pl)
-            scaleNudge = 1f
+            scaleNudge = trackSize()
             when {
                 pl.piece == Piece.PORTAL_IN && idx < 0 -> choose(Piece.PORTAL_OUT)
                 idx >= 0 -> choose(family)
@@ -619,7 +621,14 @@ class BuildActivity : Activity(), GLSurfaceView.Renderer {
         private val small = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = Look.WARN; textSize = Look.dp(this@BuildActivity, 12f); textAlign = Paint.Align.CENTER }
         // pinch to size (founder): the ghost, or the grabbed piece, grows or shrinks and keeps its shape
         private val pinch = android.view.ScaleGestureDetector(this@BuildActivity, object : android.view.ScaleGestureDetector.SimpleOnScaleGestureListener() {
-            override fun onScale(d: android.view.ScaleGestureDetector): Boolean { scaleNudge = (scaleNudge * d.scaleFactor).coerceIn(0.5f, 4f); choose(if (replacing >= 0) spots[replacing].placed.piece else family); return true }
+            override fun onScale(d: android.view.ScaleGestureDetector): Boolean {
+                // pinching resizes the WHOLE track: every piece and connector takes the start's size
+                scaleNudge = (scaleNudge * d.scaleFactor).coerceIn(0.5f, 4f)
+                val si = spots.indexOfFirst { it.placed.piece == Piece.START }
+                if (si >= 0) { val o = spots[si].placed; spots[si].placed = Route.Placed(o.piece, o.x, o.y, o.z, o.yaw, o.onWall, scaleNudge); routeDirty = true }
+                choose(if (replacing >= 0) spots[replacing].placed.piece else family); return true
+            }
+            override fun onScaleEnd(d: android.view.ScaleGestureDetector) { Diary.note(this@BuildActivity, "SIZE whole track ×%.2f".format(trackSize())) }
         })
         init { setOnTouchListener { _, e -> pinch.onTouchEvent(e); if (e.action == MotionEvent.ACTION_UP && !pinch.isInProgress && e.pointerCount == 1) tapLabel(e.x, e.y); true } }
         override fun onDraw(c: Canvas) {

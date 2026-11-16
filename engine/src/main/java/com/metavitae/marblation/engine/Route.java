@@ -87,22 +87,16 @@ public class Route {
     public Route(List<Placed> placed, boolean loop, int laps) {
         this.loop = loop; this.laps = loop ? Math.max(1, Math.min(5, laps)) : 1;
         this.pieces = order(placed);
-        for (Placed p : pieces) p.auto = 1f;
+        // one size for the whole track, set by the start (founder, Nov 16: "keep the sizes equal, the start defines the
+        // rest"): every piece takes the start's size, and every connector the start's width
+        float g = 1f;
+        for (Placed p : pieces) if (p.piece == Piece.START) { g = p.scale; break; }
+        size = g;
+        for (Placed p : pieces) p.auto = g / p.scale;
         build();
-        // the connectors set the pieces' size: each piece grows to its widest connector, then the route is laid again
-        // (a bigger piece can change a connector, so repeat until nothing grows; pieces only ever grow, so it settles)
-        for (int pass = 0; pass < 4; pass++) {
-            boolean changed = false;
-            for (int i = 0; i < pieces.size(); i++) {
-                float w = CLASSIC;
-                for (Connector c : connectors) if (c.from == i || c.to == i) w = Math.max(w, c.width);
-                float a = w / CLASSIC;
-                if (a > pieces.get(i).auto + 1e-3f) { pieces.get(i).auto = a; changed = true; }
-            }
-            if (!changed) break;
-            connectors.clear(); problems.clear(); pts.clear(); segs.clear(); owners.clear(); widths.clear(); finishMarker = -1; build();
-        }
     }
+    /** The whole track's size (the start's). */
+    public float size = 1f;
 
     /** The start barrel first and the finish bell last; everything else in the order placed. */
     private static List<Placed> order(List<Placed> in) {
@@ -144,7 +138,7 @@ public class Route {
                     connect(kindFor(prev.piece, e, s0), i - 1, i, e, eDir, s0, sDir);
                 }
             }
-            float pw = Math.max(SINGLE, CLASSIC * pc.size());
+            float pw = CLASSIC * pc.size();
             for (int k = (i > 0 ? 1 : 0); k < local.size(); k++) add(pc.world(local.get(k)), Seg.PIECE, i, pw);
             if (pc.piece == Piece.FINISH) {
                 // the finish line is the middle of the bell's piece
@@ -217,10 +211,10 @@ public class Route {
         int ci = connectors.size();
         if (kind == Seg.TRANSIT) {
             for (int k = 1; k <= transitPoints; k++) { float t = k / (float) transitPoints; add(lerp(e, s, t), Seg.TRANSIT, ci); }
-            connectors.add(new Connector(kind, from, to, TRANSIT_LEN, CLASSIC));
+            connectors.add(new Connector(kind, from, to, TRANSIT_LEN, CLASSIC * size));
             return;
         }
-        float width = widthFor(kind, e, s);
+        float width = widthFor(kind, e, s) * size;
         int n = Math.max(8, (int) (d / 0.02f));
         float before = pathLen();
         if (kind == Seg.FLIGHT) {
@@ -242,13 +236,8 @@ public class Route {
 
     /** The room decides the width (founder's pick, Nov 16): long flat runs are sprint lanes, climbs classic, steep drops single file. */
     public static float widthFor(Seg kind, float[] e, float[] s) {
-        float d = dist(e, s), dy = Math.abs(s[1] - e[1]);
-        switch (kind) {
-            case RAIL: return d > 1.2f && dy < 0.3f * d ? SPRINT : CLASSIC;
-            case FLIGHT: case PARACHUTE: return SPRINT;
-            case FALLS: return CLASSIC;
-            default: return CLASSIC;
-        }
+        // equal sizes everywhere (founder, Nov 16): every connector has the pieces' width; the start's size scales it all
+        return CLASSIC;
     }
 
     /** Half the run's width at distance s. */

@@ -170,7 +170,7 @@ class FanActivity : Activity(), GLSurfaceView.Renderer {
         stage.gateUp = (t / 0.8f).coerceIn(0f, 1f)
         for (p in r.route.pieces) stage.drawPiece(p, view, proj)
         stage.drawConnectors(view, proj, preview = false)
-        stage.drawFloaters(view, proj, System.currentTimeMillis() % 1_000_000L / 1000f); stage.drawSpectacle(view, proj, System.currentTimeMillis() % 1_000_000L / 1000f)
+        stage.drawFloaters(view, proj, System.currentTimeMillis() % 1_000_000L / 1000f); stage.drawSpectacle(view, proj, System.currentTimeMillis() % 1_000_000L / 1000f, r, t)
         stage.drawMarbles(r, t, view, proj, eye, picked = chosen)
     }
 }
