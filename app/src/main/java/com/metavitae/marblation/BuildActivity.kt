@@ -561,7 +561,7 @@ class BuildActivity : Activity(), GLSurfaceView.Renderer {
             for (img in frame.getUpdatedTrackables(AugmentedImage::class.java))
                 if (img.trackingState == TrackingState.TRACKING && img.trackingMethod == AugmentedImage.TrackingMethod.FULL_TRACKING) { markerPose[img.name] = img.centerPose; markerAt[img.name] = System.currentTimeMillis() }
             if (captureRequest) { captureRequest = false; capture(frame, cam) }
-            saving?.let { (v, n) -> val at = markerAt["place"] ?: 0L; if (at > savingAt) { saving = null; markerPose["place"]?.let { saveTrack(v, n, "place", it) } } else if (System.currentTimeMillis() - savingAt > 12000) { saving = null; saveFallback(v, n) } }
+            saving?.let { (v, n) -> val at = markerAt["place"] ?: 0L; if (at > savingAt) { saving = null; markerPose["place"]?.let { saveTrack(v, n, "place", it) } } else if (System.currentTimeMillis() - savingAt > 12000) { saving = null; saveFallback(v, n) }; Unit }
             pendingLoad?.let { pl -> if (!loadByStart && pl.ref != "start") { val at = markerAt[pl.ref] ?: 0L; if (at > loadStartedAt) markerPose[pl.ref]?.let { placeAll(pl, it) } } }
             if (mode == Mode.BUILD) aim(frame, cam)
             if (setRequest) { setRequest = false; val pl = pendingLoad; if (markMode) { captureRequest = true } else if (pl != null && (loadByStart || pl.ref == "start")) aimPlaced?.let { a -> placeAll(pl, startRefFrom(pl, a)) } else setPiece() }
