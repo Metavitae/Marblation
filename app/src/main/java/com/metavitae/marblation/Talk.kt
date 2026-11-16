@@ -16,7 +16,7 @@ import kotlin.random.Random
  * The three commentators, spoken by the phone's own voices (free, offline). One voice at a time; big moments jump
  * the queue and drop the chatter; nothing says who will win before it happens (the race is shown as it plays).
  */
-class Talk(ctx: Context, private val es: Boolean, private val spicy: Boolean, theme: com.metavitae.marblation.engine.Theme = com.metavitae.marblation.engine.Theme.PUB) : TextToSpeech.OnInitListener {
+class Talk(private val ctx: Context, private val es: Boolean, private val spicy: Boolean, theme: com.metavitae.marblation.engine.Theme = com.metavitae.marblation.engine.Theme.PUB) : TextToSpeech.OnInitListener {
     private val tts = TextToSpeech(ctx.applicationContext, this)
     @Volatile var ready = false
     private val voice = HashMap<Lines.Who, Voice?>()
@@ -73,6 +73,13 @@ class Talk(ctx: Context, private val es: Boolean, private val spicy: Boolean, th
             Lines.Who.CHUY -> { tts.setPitch(1.38f); tts.setSpeechRate(1.14f) }
             Lines.Who.MAC -> { tts.setPitch(0.7f); tts.setSpeechRate(0.88f) }
         }
+        // silenced: the line still goes on screen and into the diary, at speaking pace, with no voice and no ducking
+        if (!Prefs.voices(ctx)) {
+            onLine?.invoke(q.who, q.text)
+            lastEnd = now + 55L * q.text.length
+            ui.postDelayed({ next() }, 55L * q.text.length + 50)
+            return
+        }
         speaking = true
         onLine?.invoke(q.who, q.text)
         tts.speak(q.text, TextToSpeech.QUEUE_ADD, Bundle(), "m$now")
@@ -93,6 +100,8 @@ class Talk(ctx: Context, private val es: Boolean, private val spicy: Boolean, th
     }
 
     fun stop() { ui.post { queue.clear() }; tts.stop() }
+    /** Switched off mid-race: stop the voice now; the rest of the lines show as text only. */
+    fun silenceNow() { tts.stop(); speaking = false }
     fun shutdown() { tts.stop(); tts.shutdown() }
 
     private fun nm(id: Int) = race!!.marbles[id].name(es)

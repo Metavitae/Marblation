@@ -11,14 +11,14 @@ import android.widget.LinearLayout
 object Tutorial {
     private val en = listOf(
         "Every bar is its own track" to "Pick a piece from the tray. Point the dot at a real place: a table, a shelf, a wall, a bottle. A see-through ghost shows where it will go.",
-        "Nudge, then set it" to "Turn it (↺ ↻) or lift it (▲ ▼) with the buttons on the right, then tap Set it. Pieces on a wall keep half a metre out, so the marbles run in free air.",
-        "Start first, then round and round" to "The start line always goes first. Then add pieces; the connectors build themselves. To finish, tap 🔁 Close the loop and choose 1, 2 or 3 laps, or end the track with the Last Orders Bell.",
-        "Grab, move, size" to "Tap any piece (or its number) to grab it: point at a new place and tap Set it, pinch, or tap ＋ －, to make the whole track bigger or smaller (the start sets the size of everything, so you can size it before you set it), ✓ keeps it, ✕ removes it. A blinking number means Google AR lost it. Then tap Race! and listen to Walt, Chuy and Old Mac.")
+        "Nudge, then set it" to "The button on the right picks what its two arrows do: Turn, Lift or Size (tap it again for the next one). Then tap Set it. Pieces on a wall keep half a metre out, so the marbles run in free air.",
+        "Start first, then round and round" to "The start line always goes first. Then add pieces; the connectors build themselves. To finish, tap the Track button (open, 1, 2 or 3 laps: each tap is the next choice), or end the track with the Last Orders Bell.",
+        "Grab, move, size" to "Tap any piece (or its number) to grab it: point at a new place and tap Set it, pinch, or use Size on the right, to make the whole track bigger or smaller (the start sets the size of everything, so you can size it before you set it), ✓ keeps it, ✕ removes it. A blinking number means Google AR lost it. Then tap Race! and listen to Walt, Chuy and Old Mac (🔊 at the top silences them).")
     private val es = listOf(
         "Cada bar es su propia pista" to "Elige una pieza de la bandeja. Apunta el punto a un lugar real: una mesa, una repisa, una pared, una botella. Un fantasma transparente muestra dónde quedará.",
-        "Acomódala y fíjala" to "Gírala (↺ ↻) o súbela (▲ ▼) con los botones de la derecha y toca Set it. Las piezas en la pared quedan a medio metro, para que las canicas corran por el aire.",
-        "Primero la salida, luego vueltas" to "La línea de salida siempre va primero. Luego agrega piezas; los conectores se arman solos. Para cerrar, toca 🔁 Cerrar la vuelta y elige 1, 2 o 3 vueltas, o termina la pista con la Campana de la última ronda.",
-        "Toma, mueve, cambia el tamaño" to "Toca cualquier pieza (o su número) para tomarla: apunta a su nuevo lugar y toca Set it, pellizca, o toca ＋ －, para agrandar o achicar toda la pista (la salida marca el tamaño de todo, así que puedes ajustarlo antes de fijarla), ✓ la conserva, ✕ la quita. Un número que parpadea es una pieza que Google AR perdió. Luego toca Race! y escucha a Walt, Chuy y Don Mac.")
+        "Acomódala y fíjala" to "El botón de la derecha elige qué hacen sus dos flechas: Girar, Altura o Tamaño (tócalo otra vez para el siguiente). Luego toca Set it. Las piezas en la pared quedan a medio metro, para que las canicas corran por el aire.",
+        "Primero la salida, luego vueltas" to "La línea de salida siempre va primero. Luego agrega piezas; los conectores se arman solos. Para cerrar, toca el botón Pista (abierta, 1, 2 o 3 vueltas: cada toque es la siguiente opción), o termina la pista con la Campana de la última ronda.",
+        "Toma, mueve, cambia el tamaño" to "Toca cualquier pieza (o su número) para tomarla: apunta a su nuevo lugar y toca Set it, pellizca, o usa Tamaño a la derecha, para agrandar o achicar toda la pista (la salida marca el tamaño de todo, así que puedes ajustarlo antes de fijarla), ✓ la conserva, ✕ la quita. Un número que parpadea es una pieza que Google AR perdió. Luego toca Race! y escucha a Walt, Chuy y Don Mac (🔊 arriba los calla).")
 
     fun show(a: Activity, root: ViewGroup) {
         Prefs.set(a, "tut", true)

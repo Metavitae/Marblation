@@ -69,15 +69,16 @@ class Music(ctx: Context) {
         intArrayOf(61, 64, 69), intArrayOf(61, 64, 69), intArrayOf(62, 66, 69), intArrayOf(62, 66, 69))
     private val bass = intArrayOf(38, 38, 43, 38, 38, 45, 45, 45, 38, 43, 43, 38, 45, 45, 38, 38)
 
-    // ---------- the neon tune: an original 80s groove in A minor, sax over upright bass, piano stabs and drums ----------
+    // ---------- the neon tune: an original bright 80s pop groove in C major, sax over upright bass, piano stabs, drums
+    // (founder 2026-11-16: upbeat music only; the old one was in A minor) ----------
     private val nMel = intArrayOf(
-        69, -1, 67, 69, 72, -1, 69, -1,  67, -1, 64, -1, 62, 64, -1, -1,
-        65, -1, 64, 65, 69, -1, 65, -1,  64, -1, 62, -1, 60, 62, -1, -1,
-        60, -1, 62, 64, 65, -1, 69, -1,  71, -1, 69, 67, 67, -1, -1, -1,
-        69, 72, 76, -1, 72, -1, 69, -1,  68, -1, 71, -1, 74, -1, -1, -1)
-    private val nChord = arrayOf(intArrayOf(57, 60, 64, 67), intArrayOf(57, 60, 64, 67), intArrayOf(50, 53, 57, 60), intArrayOf(50, 53, 57, 60),
-        intArrayOf(53, 57, 60, 64), intArrayOf(55, 59, 62, 65), intArrayOf(57, 60, 64, 67), intArrayOf(56, 59, 62, 64))
-    private val nBass = intArrayOf(33, 33, 38, 38, 41, 43, 33, 40)
+        72, -1, 72, 74, 76, -1, 74, 72,  67, -1, 72, -1, 76, 79, -1, -1,
+        77, -1, 76, 74, 72, -1, 74, 76,  74, -1, 71, -1, 67, 71, 74, -1,
+        76, -1, 76, 77, 79, -1, 76, 72,  76, -1, 72, -1, 69, 72, 76, -1,
+        77, 76, 77, 79, 81, -1, 77, -1,  79, -1, 77, 74, 71, -1, 72, -1)
+    private val nChord = arrayOf(intArrayOf(55, 60, 64, 67), intArrayOf(55, 60, 64, 67), intArrayOf(57, 60, 65, 69), intArrayOf(55, 59, 62, 67),
+        intArrayOf(55, 60, 64, 67), intArrayOf(57, 60, 64, 69), intArrayOf(57, 60, 65, 69), intArrayOf(55, 59, 62, 67))
+    private val nBass = intArrayOf(36, 36, 41, 43, 36, 33, 41, 43)
     private fun neonStep(step: Int, v: Float) {
         val bar = (step / 8) % 8; val e = step % 8
         val m = nMel[step % 64]; if (m > 0) note(sax, m, 0.5f * v)
@@ -130,30 +131,36 @@ class Music(ctx: Context) {
         if ((step % 64 == 0) || (excited && e == 0 && bar % 4 == 0)) pool.play(crash, 0.35f * v, 0.35f * v, 1, 0, 1f)
     }
 
-    // ---------- Metal factory: an original work song in D minor: anvil, brake drum, tuba riff, trombone ----------
+    // ---------- Metal factory: an original bright work song in D major: anvil, brake drum, tuba riff, trombone
+    // (founder 2026-11-16: upbeat only; the old one was in D minor) ----------
     private val fMel = intArrayOf(
-        50, -1, 53, -1, 57, -1, 55, 53,  50, -1, -1, -1, 48, 50, -1, -1,  53, -1, 55, -1, 58, -1, 57, 55,  53, -1, -1, -1, 50, 53, -1, -1,
-        55, -1, 57, -1, 60, -1, 58, 57,  55, -1, 53, -1, 52, -1, -1, -1,  50, 53, 57, 62, 60, 57, 53, 50,  49, -1, -1, -1, -1, -1, -1, -1)
-    private val fRoot = intArrayOf(38, 38, 34, 34, 36, 36, 38, 33)
+        62, -1, 66, -1, 69, -1, 66, 62,  64, 66, -1, 62, -1, -1, 57, -1,  67, -1, 71, -1, 74, -1, 71, 67,  69, -1, -1, 67, 66, -1, 64, -1,
+        62, 66, 69, -1, 74, -1, 69, 66,  67, -1, 66, 64, 62, -1, 64, 66,  69, -1, 71, 73, 74, -1, 73, 71,  74, -1, 69, -1, 62, -1, -1, -1)
+    private val fRoot = intArrayOf(38, 38, 43, 45, 38, 43, 45, 38)
     private fun factoryStep(step: Int, v: Float) {
         val bar = (step / 8) % 8; val e = step % 8; val root = fRoot[bar]
         val m = fMel[step % 64]; if (m > 0) note(trombone, m, 0.5f * v)
-        if (e == 0 || e == 3) note(tuba, root, 0.7f * v); if (e == 4) note(tuba, root + 3, 0.6f * v); if (e == 6) note(tuba, root - 5 + 12, 0.55f * v)
+        if (e == 0 || e == 3) note(tuba, root, 0.7f * v); if (e == 4) note(tuba, root + 7, 0.6f * v); if (e == 6) note(tuba, root - 5 + 12, 0.55f * v)
         if (e == 0 || e == 4) pool.play(anvil, 0.42f * v, 0.42f * v, 1, 0, if (e == 0) 1f else 1.12f)
         if (e == 3 || e == 6 || e == 7) pool.play(brake, (if (e == 7) 0.2f else 0.32f) * v, (if (e == 7) 0.2f else 0.32f) * v, 1, 0, 1f)
         if (e == 0) pool.play(kick, 0.55f * v, 0.55f * v, 1, 0, 1f)
         if (excited && (e == 2 || e == 6)) pool.play(snare, 0.35f * v, 0.35f * v, 1, 0, 1f)
     }
-    // ---------- Space: an original slow waltz: harp arpeggios, long string notes, cello, timpani ----------
-    private val sChord = arrayOf(intArrayOf(48, 52, 55, 59), intArrayOf(50, 54, 57, 62), intArrayOf(45, 48, 52, 55), intArrayOf(41, 45, 48, 53),
-        intArrayOf(48, 52, 55, 59), intArrayOf(50, 54, 57, 62), intArrayOf(52, 55, 59, 64), intArrayOf(43, 47, 50, 55))
-    private val sMel = intArrayOf(67, 66, 64, 65, 67, 69, 71, 74)
+    // ---------- Space: an original bright, quick waltz in C major: harp melody over harp arpeggios, string pads,
+    // cello on the downbeat, timpani and shaker (founder 2026-11-16: upbeat only; the old one was a slow waltz) ----------
+    private val sChord = arrayOf(intArrayOf(48, 52, 55, 60), intArrayOf(43, 47, 50, 55), intArrayOf(45, 48, 52, 57), intArrayOf(41, 45, 48, 53),
+        intArrayOf(48, 52, 55, 60), intArrayOf(43, 47, 50, 55), intArrayOf(41, 45, 48, 53), intArrayOf(43, 47, 50, 55))
+    private val sMel = intArrayOf(
+        72, -1, 76, 79, -1, 76,  74, -1, 71, 67, -1, 71,  72, -1, 76, 81, -1, 79,  77, -1, 76, 74, 72, -1,
+        76, -1, 79, 84, -1, 79,  79, 77, 76, 74, -1, 71,  72, 74, 76, 77, -1, 81,  79, -1, -1, 74, -1, -1)
     private fun spaceStep(step: Int, v: Float) {
         val bar = (step / 6) % 8; val e = step % 6; val ch = sChord[bar]
-        note(harp, ch[(e + bar) % 4] + (if (e >= 3) 12 else 0) + 12, (0.32f - 0.03f * e) * v)
-        if (e == 0) { note(strings, sMel[bar], 0.28f * v); note(cello, ch[0] - 12, 0.45f * v) }
-        if (e == 3) note(strings, sMel[bar] - (if (bar % 2 == 0) 3 else 4), 0.18f * v)
-        if (e == 0 && (bar == 0 || bar == 4 || excited)) pool.play(timp2, 0.4f * v, 0.4f * v, 1, 0, 1f)
+        val m = sMel[step % 48]; if (m > 0) note(harp, m, 0.5f * v)
+        note(harp, ch[(e + bar) % 4] + 12, (0.2f - 0.02f * e) * v)
+        if (e == 0) { for (c in ch) note(strings, c + 12, 0.1f * v); note(cello, ch[0] - 12, 0.45f * v) }
+        if (e == 2 || e == 4) note(cello, ch[2] - 12, 0.22f * v)
+        pool.play(shaker, (if (e % 2 == 0) 0.16f else 0.09f) * v, (if (e % 2 == 0) 0.16f else 0.09f) * v, 1, 0, 1f)
+        if (e == 0 && (bar % 2 == 0 || excited)) pool.play(timp2, 0.4f * v, 0.4f * v, 1, 0, 1f)
     }
 
     @Volatile private var playing = false
@@ -170,14 +177,15 @@ class Music(ctx: Context) {
             var t = System.nanoTime()
             while (playing) {
                 val th = theme; val neon = th == com.metavitae.marblation.engine.Theme.NEON
+                // every tune is brisk and bright (founder 2026-11-16: upbeat music only)
                 val bpm = when (th) {
-                    com.metavitae.marblation.engine.Theme.NEON -> if (excited) 112f else 100f
-                    com.metavitae.marblation.engine.Theme.MEXICO -> if (excited) 200f else 176f      // eighths of a lively 6/8
-                    com.metavitae.marblation.engine.Theme.CANADA -> if (excited) 196f else 172f
-                    com.metavitae.marblation.engine.Theme.USA -> if (excited) 128f else 116f
-                    com.metavitae.marblation.engine.Theme.FACTORY -> if (excited) 236f else 208f      // eighths of a 4/4 work song
-                    com.metavitae.marblation.engine.Theme.SPACE -> if (excited) 200f else 168f        // eighths of a slow waltz
-                    else -> if (excited) 132f else 116f }
+                    com.metavitae.marblation.engine.Theme.NEON -> if (excited) 136f else 124f
+                    com.metavitae.marblation.engine.Theme.MEXICO -> if (excited) 216f else 196f      // eighths of a lively 6/8
+                    com.metavitae.marblation.engine.Theme.CANADA -> if (excited) 240f else 216f      // eighths of a jig
+                    com.metavitae.marblation.engine.Theme.USA -> if (excited) 132f else 120f
+                    com.metavitae.marblation.engine.Theme.FACTORY -> if (excited) 264f else 240f      // eighths of a 4/4 work song
+                    com.metavitae.marblation.engine.Theme.SPACE -> if (excited) 288f else 252f        // eighths of a quick waltz
+                    else -> if (excited) 136f else 124f }
                 val eighth = (60f / bpm / 2f * 1e9f).toLong()
                 val bar = (step / 4) % 16; val beat = step % 4
                 val v = volume * duck

@@ -65,11 +65,11 @@ class BuildActivity : Activity(), GLSurfaceView.Renderer {
     private var raceAnywayUntil = 0L
     // a loop (founder, Nov 16): the last piece connects back to the start line, and the race runs laps
     private var loop = false; private var laps = 1; private var loopHinted = false
-    private lateinit var loopBtn: TextView; private lateinit var lapRow: LinearLayout
-    private val lapChips = ArrayList<TextView>()
+    private lateinit var loopCycle: CycleButton; private lateinit var kindCycle: CycleButton
+    private var nudgeMode = 0
+    private lateinit var voiceBtn: TextView
     // mixed or a weight class (founder, Nov 16)
     private var kind = Marble.Kind.MIXED
-    private val kindChips = ArrayList<TextView>()
     private fun hasStart() = spots.any { it.placed.piece == Piece.START }
     // ---------- the place's memory (founder, Nov 16): save a track per bar; next visit, recognise the place ----------
     private var arConfig: Config? = null
@@ -276,9 +276,11 @@ class BuildActivity : Activity(), GLSurfaceView.Renderer {
         counter = Look.text(this, "", 13f).apply { background = Look.glass(this@BuildActivity, 14f); setPadding(Look.dpi(context, 12f), Look.dpi(context, 8f), Look.dpi(context, 12f), Look.dpi(context, 8f)) }
         root.addView(counter, FrameLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT, Gravity.TOP or Gravity.START).apply { setMargins(m, Look.dpi(this@BuildActivity, 40f), m, 0) })
         val help = Look.button(this, "?") { Tutorial.show(this, root) }.apply { minHeight = 0; setPadding(Look.dpi(context, 16f), Look.dpi(context, 8f), Look.dpi(context, 16f), Look.dpi(context, 8f)) }
-        root.addView(help, FrameLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT, Gravity.TOP or Gravity.END).apply { setMargins(m, Look.dpi(this@BuildActivity, 40f), m, 0) })
         saveBtn = Look.button(this, if (Prefs.spanish(this)) "💾 Guardar" else "💾 Save") { askSave() }.apply { minHeight = 0; textSize = 14f; setPadding(Look.dpi(context, 14f), Look.dpi(context, 8f), Look.dpi(context, 14f), Look.dpi(context, 8f)) }
-        root.addView(saveBtn, FrameLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT, Gravity.TOP or Gravity.END).apply { setMargins(m, Look.dpi(this@BuildActivity, 40f), Look.dpi(this@BuildActivity, 72f), 0) })
+        voiceBtn = Look.button(this, if (Prefs.voices(this)) "🔊" else "🔇") { toggleVoices() }.apply { minHeight = 0; textSize = 15f; setPadding(Look.dpi(context, 14f), Look.dpi(context, 8f), Look.dpi(context, 14f), Look.dpi(context, 8f)); contentDescription = "Commentators on or off" }
+        val topRow = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL }
+        for ((k, b) in listOf(voiceBtn, saveBtn, help).withIndex()) topRow.addView(b, LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, Look.dpi(this, 48f)).apply { if (k > 0) marginStart = Look.dpi(this@BuildActivity, 8f) })
+        root.addView(topRow, FrameLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT, Gravity.TOP or Gravity.END).apply { setMargins(m, Look.dpi(this@BuildActivity, 40f), m, 0) })
         fallbackBtn = Look.button(this, if (Prefs.spanish(this)) "Sin marca: ponla desde la salida" else "No mark? Lay it from the start line") { loadByStart = true; fallbackBtn.visibility = View.GONE; choose(Piece.START); say(if (es) "WALT  Apunta adonde estaba la línea de salida y toca Set it." else "WALT  Point where the start line was and tap Set it.") }.apply { textSize = 14f; visibility = View.GONE }
         root.addView(fallbackBtn, FrameLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT, Gravity.CENTER_HORIZONTAL or Gravity.TOP).apply { topMargin = Look.dpi(this@BuildActivity, 150f) })
 
@@ -290,15 +292,23 @@ class BuildActivity : Activity(), GLSurfaceView.Renderer {
         // nudge: turn the piece, lift it, lower it (founder: nudge it, then tap to set)
         nudges = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
         fun nb(s: String, f: () -> Unit) = Look.button(this, s, false, f).apply { minHeight = 0; textSize = 18f; setPadding(Look.dpi(context, 14f), Look.dpi(context, 8f), Look.dpi(context, 14f), Look.dpi(context, 8f)) }
-        nudges.addView(nb("↺") { yawNudge += 0.26f }); nudges.addView(nb("↻") { yawNudge -= 0.26f }, lp(top = 8f))
-        nudges.addView(nb("▲") { heightNudge += 0.05f }, lp(top = 8f)); nudges.addView(nb("▼") { heightNudge -= 0.05f }, lp(top = 8f))
-        // size buttons (founder): the whole track, from the very first ghost of the start
-        nudges.addView(nb("＋") { resizeTrack(1.15f) }, lp(top = 16f)); nudges.addView(nb("－") { resizeTrack(1f / 1.15f) }, lp(top = 8f))
+        // fewer buttons (founder 2026-11-16): one button picks what the two arrows do: turn, lift or size (the whole
+        // track, from the very first ghost of the start)
+        val upBtn = nb("↺") { when (nudgeMode) { 0 -> yawNudge += 0.26f; 1 -> heightNudge += 0.05f; else -> resizeTrack(1.15f) } }
+        val downBtn = nb("↻") { when (nudgeMode) { 0 -> yawNudge -= 0.26f; 1 -> heightNudge -= 0.05f; else -> resizeTrack(1f / 1.15f) } }
+        val modeBtn = CycleButton(this, "", listOf("⟲" to (if (es) "Girar" else "Turn"), "↕" to (if (es) "Altura" else "Lift"), "⤢" to (if (es) "Tamaño" else "Size")), 0) { i ->
+            nudgeMode = i
+            upBtn.text = arrayOf("↺", "▲", "＋")[i]; downBtn.text = arrayOf("↻", "▼", "－")[i]
+            music.tick(); true
+        }.apply { textSize = 12f; minHeight = Look.dpi(context, 52f) }
+        nudges.addView(modeBtn, LinearLayout.LayoutParams(Look.dpi(this, 68f), ViewGroup.LayoutParams.WRAP_CONTENT))
+        nudges.addView(upBtn, LinearLayout.LayoutParams(Look.dpi(this, 68f), ViewGroup.LayoutParams.WRAP_CONTENT).apply { topMargin = Look.dpi(this@BuildActivity, 8f) })
+        nudges.addView(downBtn, LinearLayout.LayoutParams(Look.dpi(this, 68f), ViewGroup.LayoutParams.WRAP_CONTENT).apply { topMargin = Look.dpi(this@BuildActivity, 8f) })
         // a grabbed piece: keep it where it is, remove it, or stop moving it
         keepBtn = nb("✓") { keepSelected() }.apply { textSize = 16f }
         removeBtn = nb("✕") { removeSelected() }.apply { textSize = 16f; setTextColor(Look.WARN) }
         cancelBtn = nb("↩") { cancelMove() }.apply { textSize = 16f }
-        nudges.addView(keepBtn, lp(top = 24f)); nudges.addView(removeBtn, lp(top = 8f)); nudges.addView(cancelBtn, lp(top = 8f))
+        for ((b, top) in listOf(keepBtn to 24f, removeBtn to 8f, cancelBtn to 8f)) nudges.addView(b, LinearLayout.LayoutParams(Look.dpi(this, 68f), ViewGroup.LayoutParams.WRAP_CONTENT).apply { topMargin = Look.dpi(this@BuildActivity, top) })
         root.addView(nudges, FrameLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT, Gravity.END or Gravity.CENTER_VERTICAL).apply { marginEnd = m; bottomMargin = Look.dpi(this@BuildActivity, 150f) })
 
         // the bottom tray
@@ -323,23 +333,12 @@ class BuildActivity : Activity(), GLSurfaceView.Renderer {
         testBtn = Look.button(this, "Test roll") { testRoll() }
         setBtn = Look.button(this, "Set it", main = true) { setRequest = true }
         raceBtn = Look.button(this, "Race!") { startRace() }
-        loopBtn = Look.button(this, "🔁 Close the loop · back to the start") { toggleLoop() }.apply { textSize = 14f; minHeight = Look.dpi(context, 44f) }
-        lapRow = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL; visibility = View.GONE }
-        for (n in 1..3) {
-            val chip = Look.button(this, if (n == 1) "1 lap" else "$n laps") { laps = n; routeDirty = true; paintLaps(); refreshCounter(); music.tick() }.apply { textSize = 14f; minHeight = Look.dpi(context, 44f) }
-            lapChips += chip
-            lapRow.addView(chip, LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f).apply { if (n > 1) marginStart = Look.dpi(this@BuildActivity, 8f) })
-        }
-        val kindRow = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL }
-        val kinds = listOf(Marble.Kind.MIXED to (if (Prefs.spanish(this)) "Mixta" else "Mixed"), Marble.Kind.LIGHT to (if (Prefs.spanish(this)) "Ligeros" else "Lights"), Marble.Kind.HEAVY to (if (Prefs.spanish(this)) "Pesados" else "Heavies"), Marble.Kind.WONKY to (if (Prefs.spanish(this)) "Chuecos" else "Wonkies"))
-        for ((i, kv) in kinds.withIndex()) {
-            val chip = Look.button(this, kv.second) { kind = kv.first; paintKinds(); music.tick(); Diary.note(this, "RACE KIND ${kv.first}") }.apply { textSize = 13f; minHeight = Look.dpi(context, 40f); setPadding(Look.dpi(context, 6f), Look.dpi(context, 8f), Look.dpi(context, 6f), Look.dpi(context, 8f)) }
-            kindChips += chip
-            kindRow.addView(chip, LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f).apply { if (i > 0) marginStart = Look.dpi(this@BuildActivity, 6f) })
-        }
-        tray.addView(kindRow, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply { topMargin = Look.dpi(this@BuildActivity, 12f) })
-        tray.addView(loopBtn, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply { topMargin = Look.dpi(this@BuildActivity, 12f) })
-        tray.addView(lapRow, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply { topMargin = Look.dpi(this@BuildActivity, 8f) })
+        // one button for the loop and its laps, one for the kind of race (founder 2026-11-16: fewer buttons)
+        loopCycle = CycleButton(this, if (es) "Pista" else "Track", listOf("➝" to (if (es) "Abierta" else "Open"), "🔁" to (if (es) "1 vuelta" else "1 lap"), "🔁" to (if (es) "2 vueltas" else "2 laps"), "🔁" to (if (es) "3 vueltas" else "3 laps")),
+            if (loop) laps else 0, 0xFFF2C230.toInt()) { i -> pickLoop(i) }
+        val kinds = listOf(Marble.Kind.MIXED to ("🎲" to (if (es) "Mixta" else "Mixed")), Marble.Kind.LIGHT to ("🪶" to (if (es) "Ligeros" else "Lights")), Marble.Kind.HEAVY to ("🪨" to (if (es) "Pesados" else "Heavies")), Marble.Kind.WONKY to ("🥚" to (if (es) "Chuecos" else "Wonkies")))
+        kindCycle = CycleButton(this, if (es) "Carrera" else "Race", kinds.map { it.second }, kind.ordinal) { i -> kind = kinds[i].first; music.tick(); Diary.note(this, "RACE KIND ${kind}"); true }
+        tray.addView(Look.row(this, 10f, kindCycle, loopCycle), LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply { topMargin = Look.dpi(this@BuildActivity, 10f) })
         tray.addView(Look.row(this, 12f, testBtn, setBtn, raceBtn), lp(top = 16f))
         root.addView(tray, FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT, Gravity.BOTTOM))
 
@@ -392,6 +391,14 @@ class BuildActivity : Activity(), GLSurfaceView.Renderer {
 
     /** The next kind of piece nobody has used yet, so a first track gets some variety (founder used only motors at first). */
     /** "Connect to start": the last piece joins back to the start line; tap again to open the track. */
+    /** Commentators on/off (founder 2026-11-16), from the build and the race screen. Music and sounds stay. */
+    private fun toggleVoices() {
+        val on = !Prefs.voices(this); Prefs.set(this, "voices", on)
+        voiceBtn.text = if (on) "🔊" else "🔇"
+        if (!on) { talk?.silenceNow(); music.duck = 1f }
+        say(if (on) (if (es) "WALT  ¡Volvimos al micrófono!" else "WALT  And we're back on the mic!") else (if (es) "Comentaristas callados · la música sigue" else "Commentators silent · the music plays on"))
+        Diary.note(this, "VOICES " + if (on) "on" else "off")
+    }
     private fun toggleLoop() {
         if (!loop && (!hasStart() || spots.size < 3)) { say(if (es) "WALT  Pon al menos dos piezas después de la salida y luego conéctala." else "WALT  Place at least two pieces after the start, then connect it."); return }
         loop = !loop; routeDirty = true
@@ -399,13 +406,16 @@ class BuildActivity : Activity(), GLSurfaceView.Renderer {
         say(if (loop) (if (es) "CHUY  ¡Ya da la vuelta! ¿Cuántas vueltas?" else "CHUY  It goes all the way round! How many laps?") else (if (es) "WALT  La pista ya no regresa a la salida." else "WALT  The track no longer comes back to the start."))
         music.set(); paintLaps(); refreshCounter()
     }
-    private fun paintKinds() { kindChips.forEachIndexed { i, c -> c.background = if (i == kind.ordinal) Look.glass(this, 16f, 0x407FF3FF, Look.GHOST) else Look.glass(this, 16f) } }
+    private fun paintKinds() { if (::kindCycle.isInitialized) kindCycle.show(kind.ordinal) }
+    /** The loop button's next choice: open → 1 lap → 2 → 3 → open. Closing needs two pieces after the start. */
+    private fun pickLoop(i: Int): Boolean {
+        if (i == 0) { if (loop) toggleLoop(); return true }
+        if (!loop) { toggleLoop(); if (!loop) return false }
+        laps = i; routeDirty = true; refreshCounter(); music.tick(); Diary.note(this, "LAPS $laps")
+        return true
+    }
     private fun paintLaps() {
-        loopBtn.text = if (loop) (if (es) "🔁 Vuelta cerrada · toca para abrirla" else "🔁 Loop closed · tap to open it") else (if (es) "🔁 Cerrar la vuelta · regresa a la salida" else "🔁 Close the loop · back to the start")
-        // its own colour (gold), so it never looks like the turn buttons
-        loopBtn.background = if (loop) Look.glass(this, 18f, 0x55F2C230, 0xFFF2C230.toInt()) else Look.glass(this, 18f, 0x26F2C230, 0xB3F2C230.toInt())
-        lapRow.visibility = if (loop) View.VISIBLE else View.GONE
-        lapChips.forEachIndexed { i, c -> c.background = if (i + 1 == laps) Look.glass(this, 18f, 0x407FF3FF, Look.GHOST) else Look.glass(this, 18f) }
+        if (::loopCycle.isInitialized) loopCycle.show(if (loop) laps else 0)
     }
 
     private fun nextFamily(): Piece {
@@ -442,7 +452,7 @@ class BuildActivity : Activity(), GLSurfaceView.Renderer {
         val slipped = spots.count { it.drifted }
         counter.text = "${spots.size} pieces · route %.1f m".format(len) + (if (slipped > 0) " · $slipped blinking" else "") + (if (fanPicks.isNotEmpty()) " · ${fanPicks.size} fan pick" else "")
         val ready = r?.ready() == true
-        if (::loopBtn.isInitialized) loopBtn.alpha = if (loop || (hasStart() && spots.size >= 3)) 1f else 0.45f
+        if (::loopCycle.isInitialized) loopCycle.alpha = if (loop || (hasStart() && spots.size >= 3)) 1f else 0.55f
         if (loop) counter.text = counter.text.toString() + " · loop · $laps lap" + (if (laps > 1) "s" else "")
         val nowMs = System.currentTimeMillis()
         if (nowMs - (markerAt["place"] ?: 0L) < 3000) counter.text = counter.text.toString() + (if (es) " · marca ✓" else " · mark ✓")
@@ -658,7 +668,7 @@ class BuildActivity : Activity(), GLSurfaceView.Renderer {
                 idx >= 0 -> choose(family)
                 else -> choose(nextFamily())
             }
-            if (idx < 0 && !loop && !loopHinted && spots.size >= 4) { loopHinted = true; ui.postDelayed({ say(if (es) "CHUY  ¿Quieres vueltas? Toca 🔁 Cerrar la vuelta y regresa a la salida." else "CHUY  Want laps? Tap 🔁 Close the loop and it goes back to the start."); loopBtn.animate().scaleX(1.04f).scaleY(1.04f).setDuration(220).withEndAction { loopBtn.animate().scaleX(1f).scaleY(1f).setDuration(220).start() }.start() }, 2500) }
+            if (idx < 0 && !loop && !loopHinted && spots.size >= 4) { loopHinted = true; ui.postDelayed({ say(if (es) "CHUY  ¿Quieres vueltas? Toca el botón Pista: abierta, 1, 2 o 3 vueltas." else "CHUY  Want laps? Tap the Track button: open, 1, 2 or 3 laps."); loopCycle.animate().scaleX(1.04f).scaleY(1.04f).setDuration(220).withEndAction { loopCycle.animate().scaleX(1f).scaleY(1f).setDuration(220).start() }.start() }, 2500) }
             refreshCounter()
         }
     }
@@ -740,7 +750,7 @@ class BuildActivity : Activity(), GLSurfaceView.Renderer {
         tray.visibility = View.GONE; nudges.visibility = View.GONE; results.visibility = View.GONE
         talk?.shutdown()
         talk = Talk(this, es, Prefs.spicy(this), theme).also { tk ->
-            tk.onLine = { who, text -> ui.post { say(who.name + "  " + text); music.duck = 0.35f } }
+            tk.onLine = { who, text -> ui.post { say(who.name + "  " + text); if (Prefs.voices(this)) music.duck = 0.35f; Diary.note(this, "SAY " + (if (Prefs.voices(this)) "" else "(silent) ") + who.name + "  " + text) } }
             tk.onRitual = { k -> if (k == "last") ui.post { music.excited = true; music.drumRoll() } }
         }
         // the voices need a moment to wake; the race starts right away and the opening line follows

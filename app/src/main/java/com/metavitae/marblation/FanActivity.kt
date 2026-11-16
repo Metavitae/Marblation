@@ -61,7 +61,12 @@ class FanActivity : Activity(), GLSurfaceView.Renderer {
         status = Look.text(this, "", 13f).apply { background = Look.glass(this@FanActivity, 14f); setPadding(Look.dpi(context, 12f), Look.dpi(context, 8f), Look.dpi(context, 12f), Look.dpi(context, 8f)) }
         root.addView(status, FrameLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT, Gravity.TOP or Gravity.START).apply { setMargins(m, Look.dpi(this@FanActivity, 40f), m, 0) })
         place = Look.text(this, "", 15f, true).apply { background = Look.glass(this@FanActivity, 14f); setPadding(Look.dpi(context, 12f), Look.dpi(context, 8f), Look.dpi(context, 12f), Look.dpi(context, 8f)); visibility = View.GONE }
-        root.addView(place, FrameLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT, Gravity.TOP or Gravity.END).apply { setMargins(m, Look.dpi(this@FanActivity, 40f), m, 0) })
+        root.addView(place, FrameLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT, Gravity.TOP or Gravity.END).apply { setMargins(m, Look.dpi(this@FanActivity, 40f), Look.dpi(this@FanActivity, 80f), 0) })
+        // the fan's own switch for the commentators (founder 2026-11-16); music and sounds stay
+        val voiceBtn = Look.button(this, if (Prefs.voices(this)) "🔊" else "🔇") {}.apply { minHeight = 0; textSize = 15f; setPadding(Look.dpi(context, 14f), Look.dpi(context, 8f), Look.dpi(context, 14f), Look.dpi(context, 8f)) }
+        voiceBtn.setOnClickListener { val on = !Prefs.voices(this); Prefs.set(this, "voices", on); voiceBtn.text = if (on) "🔊" else "🔇"; if (!on) { talk?.silenceNow(); music.duck = 1f }
+            say(if (on) (if (es) "Comentaristas: hablan" else "Commentators: on") else (if (es) "Comentaristas callados · la música sigue" else "Commentators silent · the music plays on")) }
+        root.addView(voiceBtn, FrameLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, Look.dpi(this, 48f), Gravity.TOP or Gravity.END).apply { setMargins(m, Look.dpi(this@FanActivity, 40f), m, 0) })
         bubble = Look.text(this, "", 14f).apply { background = Look.glass(this@FanActivity, 16f, 0x38FF3D7F, 0x99FF3D7F.toInt()); setPadding(Look.dpi(context, 12f), Look.dpi(context, 10f), Look.dpi(context, 12f), Look.dpi(context, 10f)); visibility = View.GONE }
         root.addView(bubble, FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT, Gravity.TOP).apply { setMargins(m, Look.dpi(this@FanActivity, 92f), m, 0) })
 
@@ -123,7 +128,7 @@ class FanActivity : Activity(), GLSurfaceView.Renderer {
                 picker.visibility = View.GONE; place.visibility = View.VISIBLE
                 status.text = if (es) "¡Arrancan!" else "They're off!"
                 talk?.shutdown()
-                talk = Talk(this, es, Prefs.spicy(this), raceTheme).also { it.onLine = { who, text -> ui.post { say(who.name + "  " + text); music.duck = 0.35f } }; it.onRitual = { ui.post { music.excited = true; music.drumRoll() } } }
+                talk = Talk(this, es, Prefs.spicy(this), raceTheme).also { it.onLine = { who, text -> ui.post { say(who.name + "  " + text); if (Prefs.voices(this)) music.duck = 0.35f; Diary.note(this, "SAY " + (if (Prefs.voices(this)) "" else "(silent) ") + who.name + "  " + text) } }; it.onRitual = { ui.post { music.excited = true; music.drumRoll() } } }
                 ui.postDelayed({ race?.let { r -> talk?.start(r, chosen, if (chosen >= 0) r.marbles[chosen].name(es) else "") } }, 400)
                 music.excited = false; if (Prefs.music(this)) music.startTune(); music.barrel()
                 ui.post(tick)

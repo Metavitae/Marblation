@@ -24,7 +24,11 @@ object Prefs {
     fun spanish(c: Context) = p(c).getBoolean("es", false)
     fun spicy(c: Context) = p(c).getBoolean("spicy", false)
     fun music(c: Context) = p(c).getBoolean("music", true)
+    /** The commentators can be silenced (founder 2026-11-16): off = no voices; music and sounds stay. Each phone keeps its own. */
+    fun voices(c: Context) = p(c).getBoolean("voices", true)
     fun tutorialSeen(c: Context) = p(c).getBoolean("tut", false)
+    fun cycleHintSeen(c: Context) = p(c).getBoolean("cyclehint", false)
+    fun introSeenVersion(c: Context) = p(c).getInt("introv", 0)
     fun set(c: Context, key: String, v: Boolean) = p(c).edit().putBoolean(key, v).apply()
     fun theme(c: Context) = runCatching { com.metavitae.marblation.engine.Theme.valueOf(p(c).getString("theme", "PUB") ?: "PUB") }.getOrDefault(com.metavitae.marblation.engine.Theme.PUB)
     fun setTheme(c: Context, t: com.metavitae.marblation.engine.Theme) = p(c).edit().putString("theme", t.name).apply()
@@ -47,8 +51,38 @@ object Look {
     fun dp(c: Context, v: Float) = (v * c.resources.displayMetrics.density)
     fun dpi(c: Context, v: Float) = dp(c, v).toInt()
 
-    fun glass(c: Context, radius: Float = 16f, fill: Int = GLASS, edge: Int = EDGE) = GradientDrawable().apply {
-        cornerRadius = dp(c, radius); setColor(fill); setStroke(dpi(c, 1f), edge)
+    /**
+     * Spatial glass (founder's photo, 2026-11-16): a frosted panel faked without blur (the POCO fell to 22 fps with
+     * blur): the fill is a soft diagonal gradient, lighter where the light hits, with a thin bright edge on top of it.
+     */
+    fun glass(c: Context, radius: Float = 16f, fill: Int = GLASS, edge: Int = EDGE): android.graphics.drawable.Drawable {
+        val r = dp(c, radius)
+        val body = GradientDrawable(GradientDrawable.Orientation.TL_BR, intArrayOf(lift(fill, 0.22f), fill, shade(fill))).apply { cornerRadius = r }
+        if (edge == 0) return body
+        val rim = GradientDrawable(GradientDrawable.Orientation.TOP_BOTTOM, intArrayOf(0, 0)).apply { cornerRadius = r; setStroke(dpi(c, 1f), edge) }
+        // the specular line: a brighter top edge, as if the panel catches the room's light
+        val shine = GradientDrawable(GradientDrawable.Orientation.TOP_BOTTOM, intArrayOf(0x30FFFFFF, 0x00FFFFFF, 0x00FFFFFF)).apply { cornerRadius = r }
+        return android.graphics.drawable.LayerDrawable(arrayOf(body, shine, rim))
+    }
+    private fun lift(col: Int, k: Float): Int {
+        val a = Color.alpha(col); fun m(v: Int) = (v + (255 - v) * k).toInt()
+        return Color.argb(minOf(255, a + 0x14), m(Color.red(col)), m(Color.green(col)), m(Color.blue(col)))
+    }
+    private fun shade(col: Int): Int = Color.argb(Color.alpha(col), (Color.red(col) * 0.8f).toInt(), (Color.green(col) * 0.8f).toInt(), (Color.blue(col) * 0.85f).toInt())
+
+    /** The soft ambient background behind Home: deep gradient + a few large soft light pools (radial, no blur). */
+    fun ambient(c: Context, top: Int, mid: Int, glowA: Int, glowB: Int): android.graphics.drawable.Drawable = object : android.graphics.drawable.Drawable() {
+        private val p = Paint(Paint.ANTI_ALIAS_FLAG)
+        override fun draw(cv: Canvas) {
+            val b = bounds; val w = b.width().toFloat(); val h = b.height().toFloat()
+            p.shader = android.graphics.LinearGradient(0f, 0f, 0f, h, intArrayOf(top, mid, 0xFF06070B.toInt()), null, Shader.TileMode.CLAMP); cv.drawRect(b, p)
+            p.shader = RadialGradient(w * 0.85f, h * 0.18f, w * 0.75f, intArrayOf(glowA, 0), null, Shader.TileMode.CLAMP); cv.drawRect(b, p)
+            p.shader = RadialGradient(w * 0.1f, h * 0.62f, w * 0.8f, intArrayOf(glowB, 0), null, Shader.TileMode.CLAMP); cv.drawRect(b, p)
+            p.shader = null
+        }
+        override fun setAlpha(a: Int) {}
+        override fun setColorFilter(cf: android.graphics.ColorFilter?) {}
+        @Deprecated("Deprecated in Java") override fun getOpacity() = android.graphics.PixelFormat.OPAQUE
     }
 
     fun text(c: Context, s: String, size: Float = 15f, bold: Boolean = false, color: Int = Color.WHITE) = TextView(c).apply {
@@ -106,3 +140,52 @@ class MarbleButton(c: Context, val label: String, private val color: Int, privat
     }
     private fun darker(c: Int) = Color.rgb((Color.red(c) * 0.45f).toInt(), (Color.green(c) * 0.45f).toInt(), (Color.blue(c) * 0.45f).toInt())
 }
+
+/**
+ * Fewer buttons (founder 2026-11-16: "by clicking several times it gives us the selection for each related choice"):
+ * one button per group; each tap steps to the next choice. It shows the current choice (one symbol, one word) and dots
+ * for how many choices there are and which one is current. A calm hint the first time.
+ */
+class CycleButton(c: Context, private val group: String, private val choices: List<Pair<String, String>>, start: Int,
+                  private val accent: Int = Look.GHOST, private val onPick: (Int) -> Boolean) : TextView(c) {
+    var index = start.coerceIn(0, choices.size - 1); private set
+    init {
+        textSize = 15f; typeface = Typeface.DEFAULT_BOLD; setTextColor(Color.WHITE); gravity = Gravity.CENTER
+        setShadowLayer(4f, 0f, 1f, 0x99000000.toInt())
+        val ph = Look.dpi(c, 8f); setPadding(Look.dpi(c, 10f), ph, Look.dpi(c, 10f), ph)
+        minHeight = Look.dpi(c, 56f)
+        setOnTouchListener { v, e ->
+            when (e.action) {
+                MotionEvent.ACTION_DOWN -> v.animate().scaleX(0.96f).scaleY(0.96f).setDuration(90).start()
+                MotionEvent.ACTION_UP, MotionEvent.ACTION_CANCEL -> v.animate().scaleX(1f).scaleY(1f).setDuration(140).start()
+            }
+            false
+        }
+        setOnClickListener {
+            val n = (index + 1) % choices.size
+            if (onPick(n)) { index = n; paint(); hintOnce() }
+        }
+        paint()
+    }
+    /** Set from outside (no callback), e.g. when the track's loop changes elsewhere. */
+    fun show(i: Int) { index = i.coerceIn(0, choices.size - 1); paint() }
+    private fun paint() {
+        val (sym, word) = choices[index]
+        val dots = choices.indices.joinToString(" ") { if (it == index) "●" else "○" }
+        val head = if (group.isEmpty()) "" else group + "\n"
+        val all = "$head$sym $word\n$dots"
+        val sp = android.text.SpannableString(all)
+        if (head.isNotEmpty()) { sp.setSpan(android.text.style.RelativeSizeSpan(0.72f), 0, head.length, 0); sp.setSpan(android.text.style.ForegroundColorSpan(0xB3FFFFFF.toInt()), 0, head.length, 0); sp.setSpan(android.text.style.StyleSpan(Typeface.NORMAL), 0, head.length, 0) }
+        val d0 = all.length - dots.length
+        sp.setSpan(android.text.style.RelativeSizeSpan(0.6f), d0, all.length, 0); sp.setSpan(android.text.style.ForegroundColorSpan(accent), d0, all.length, 0)
+        text = sp
+        contentDescription = "$group: $word"
+        background = Look.glass(context, 18f, 0x2EFFFFFF, (accent and 0x00FFFFFF) or 0x8C000000.toInt())
+    }
+    private fun hintOnce() {
+        if (Prefs.cycleHintSeen(context)) return
+        Prefs.set(context, "cyclehint", true)
+        android.widget.Toast.makeText(context, if (Prefs.spanish(context)) "Toca otra vez para la siguiente opción" else "Tap again for the next choice", android.widget.Toast.LENGTH_SHORT).show()
+    }
+}
+

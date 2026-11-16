@@ -15,13 +15,17 @@ import com.google.ar.core.ArCoreApk
 /** Home: build the track (phones with Google AR), be the fan's phone (any phone), settings, the Lab. */
 class MainActivity : Activity() {
     private lateinit var root: FrameLayout
-    override fun onCreate(b: Bundle?) { super.onCreate(b); render() }
+    override fun onCreate(b: Bundle?) {
+        super.onCreate(b); render()
+        // the Kithe opening plays at every open of the app (founder); one tap skips it
+        if (b == null) { startActivity(Intent(this, IntroActivity::class.java)); overridePendingTransition(0, 0) }
+    }
     override fun onResume() { super.onResume(); render() }
 
     private fun render() {
         val es = Prefs.spanish(this)
         root = FrameLayout(this)
-        root.background = GradientDrawable(GradientDrawable.Orientation.TOP_BOTTOM, intArrayOf(0xFF3A2416.toInt(), 0xFF24160D.toInt(), 0xFF140C07.toInt()))
+        root.background = Look.ambient(this, 0xFF2A1C2E.toInt(), 0xFF141522.toInt(), 0x667FB8FF, 0x55FF3D7F)
         val m = Look.dpi(this, 16f)
         val col = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL; setPadding(m + m / 2, Look.dpi(context, 64f), m + m / 2, m * 2) }
         col.addView(Look.text(this, "KITHE PRESENTS", 12f, false, 0xB3FFFFFF.toInt()).apply { letterSpacing = 0.2f })
@@ -39,24 +43,27 @@ class MainActivity : Activity() {
                 startActivity(Intent(this, BuildActivity::class.java).putExtra("venue", saved[i].venue).putExtra("track", saved[i].name)) }.show()
         }, lpw(12f))
 
-        col.addView(Look.text(this, if (es) "Tema" else "Theme", 13f, true, 0xB3FFFFFF.toInt()), lpw(32f))
-        // two themes per row, so long names (the national days) stay readable
-        for (pair in com.metavitae.marblation.engine.Theme.values().toList().chunked(2))
-            col.addView(Look.row(this, 12f, *pair.map { th -> toggle(th.title(es), Prefs.theme(this) == th) { Prefs.setTheme(this, th); render() } }.toTypedArray()), lpw(8f))
-        col.addView(Look.text(this, if (es) "Comentarios" else "Commentary", 13f, true, 0xB3FFFFFF.toInt()), lpw(24f))
-        col.addView(Look.row(this, 12f,
-            toggle("English", !es) { Prefs.set(this, "es", false); render() },
-            toggle("Español", es) { Prefs.set(this, "es", true); render() }), lpw(8f))
-        col.addView(Look.row(this, 12f,
-            toggle(if (es) "Limpio" else "Clean", !Prefs.spicy(this)) { Prefs.set(this, "spicy", false); render() },
-            toggle(if (es) "Picante" else "Spicy", Prefs.spicy(this)) { Prefs.set(this, "spicy", true); render() }), lpw(12f))
-        col.addView(Look.row(this, 12f,
-            toggle(if (es) "Música sí" else "Music on", Prefs.music(this)) { Prefs.set(this, "music", true); render() },
-            toggle(if (es) "Sin música" else "Music off", !Prefs.music(this)) { Prefs.set(this, "music", false); render() }), lpw(12f))
+        // settings: one button per group, tap again for the next choice (founder 2026-11-16: fewer buttons)
+        val themes = com.metavitae.marblation.engine.Theme.values()
+        val themeSym = mapOf("PUB" to "🍺", "NEON" to "🕹", "MEXICO" to "🇲🇽", "CANADA" to "🍁", "USA" to "🎆", "FACTORY" to "⚙", "SPACE" to "🚀")
+        col.addView(Look.text(this, if (es) "Ajustes · toca para cambiar" else "Settings · tap to change", 13f, true, 0xB3FFFFFF.toInt()), lpw(32f))
+        val panel = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL; background = Look.glass(this@MainActivity, 24f, 0x22FFFFFF); setPadding(m * 3 / 4, m * 3 / 4, m * 3 / 4, m * 3 / 4) }
+        panel.addView(CycleButton(this, if (es) "Tema" else "Theme", themes.map { (themeSym[it.name] ?: "•") to it.title(es) }, Prefs.theme(this).ordinal, Look.HOT) { i -> Prefs.setTheme(this, themes[i]); render(); true },
+            LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT))
+        panel.addView(Look.row(this, 10f,
+            CycleButton(this, if (es) "Idioma" else "Language", listOf("🗣" to "English", "🗣" to "Español"), if (es) 1 else 0) { i -> Prefs.set(this, "es", i == 1); render(); true },
+            CycleButton(this, if (es) "Humor" else "Humour", listOf("😇" to (if (es) "Limpio" else "Clean"), "🌶" to (if (es) "Picante" else "Spicy")), if (Prefs.spicy(this)) 1 else 0) { i -> Prefs.set(this, "spicy", i == 1); true }),
+            lpw(10f))
+        panel.addView(Look.row(this, 10f,
+            CycleButton(this, if (es) "Comentaristas" else "Commentators", listOf("🔊" to (if (es) "Hablan" else "On"), "🔇" to (if (es) "Callados" else "Silent")), if (Prefs.voices(this)) 0 else 1) { i -> Prefs.set(this, "voices", i == 0); true },
+            CycleButton(this, if (es) "Música" else "Music", listOf("♫" to (if (es) "Sí" else "On"), "∅" to (if (es) "No" else "Off")), if (Prefs.music(this)) 0 else 1) { i -> Prefs.set(this, "music", i == 0); true }),
+            lpw(10f))
+        col.addView(panel, lpw(8f))
 
-        col.addView(Look.row(this, 12f,
-            Look.button(this, if (es) "Cómo funciona" else "How it works") { Tutorial.show(this, root) },
-            Look.button(this, "Lab") { startActivity(Intent(this, LabActivity::class.java)) }), lpw(32f))
+        col.addView(Look.row(this, 10f,
+            Look.button(this, if (es) "Cómo funciona" else "How it works") { Tutorial.show(this, root) }.apply { textSize = 14f },
+            Look.button(this, if (es) "▶ Apertura" else "▶ Opening") { startActivity(Intent(this, IntroActivity::class.java)) }.apply { textSize = 14f },
+            Look.button(this, "Lab") { startActivity(Intent(this, LabActivity::class.java)) }.apply { textSize = 14f }), lpw(24f))
         col.addView(Look.text(this, "v${BuildConfig.VERSION_NAME} · " + (if (es) "versión uno" else "version one"), 11f, false, 0x80FFFFFF.toInt()), lpw(24f))
         root.addView(ScrollView(this).apply { addView(col) })
         setContentView(root)
