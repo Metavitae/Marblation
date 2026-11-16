@@ -294,8 +294,8 @@ class BuildActivity : Activity(), GLSurfaceView.Renderer {
         fun nb(s: String, f: () -> Unit) = Look.button(this, s, false, f).apply { minHeight = 0; textSize = 18f; setPadding(Look.dpi(context, 14f), Look.dpi(context, 8f), Look.dpi(context, 14f), Look.dpi(context, 8f)) }
         // fewer buttons (founder 2026-11-16): one button picks what the two arrows do: turn, lift or size (the whole
         // track, from the very first ghost of the start)
-        val upBtn = nb("↺") { when (nudgeMode) { 0 -> yawNudge += 0.26f; 1 -> heightNudge += 0.05f; else -> resizeTrack(1.15f) } }
-        val downBtn = nb("↻") { when (nudgeMode) { 0 -> yawNudge -= 0.26f; 1 -> heightNudge -= 0.05f; else -> resizeTrack(1f / 1.15f) } }
+        val upBtn = nb("↺") { when (nudgeMode) { 0 -> yawNudge += 0.26f; 1 -> heightNudge += 0.05f; else -> resizeTrack(1.15f) }; Unit }
+        val downBtn = nb("↻") { when (nudgeMode) { 0 -> yawNudge -= 0.26f; 1 -> heightNudge -= 0.05f; else -> resizeTrack(1f / 1.15f) }; Unit }
         val modeBtn = CycleButton(this, "", listOf("⟲" to (if (es) "Girar" else "Turn"), "↕" to (if (es) "Altura" else "Lift"), "⤢" to (if (es) "Tamaño" else "Size")), 0) { i ->
             nudgeMode = i
             upBtn.text = arrayOf("↺", "▲", "＋")[i]; downBtn.text = arrayOf("↻", "▼", "－")[i]

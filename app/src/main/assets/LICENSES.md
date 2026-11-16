@@ -17,3 +17,9 @@ All sounds are real recorded instruments, CC0 1.0 (public domain dedication). No
 
 VSCO-2-CE: https://github.com/sgossner/VSCO-2-CE (CC0). Trimmed, made mono 44.1 kHz, loudness-normalised and encoded as Ogg Vorbis by CC on 2026-11-16.
 The pub tune is an original polka written for Marblation, played note by note from these samples.
+
+
+## The opening (assets/intro/)
+- three.min.js: three.js r128, MIT License, Copyright 2010-2021 Three.js Authors (https://github.com/mrdoob/three.js)
+- intro.html: the Kithe opening for Marblation, written by CC (2026-11-16). Kithe's K uses the same four shapes as the Kithe 3D logo.
+- Its sounds are the clink_* glockenspiel samples above (CC0).

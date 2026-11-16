@@ -1,0 +1,262 @@
+<!doctype html>
+<html><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1,user-scalable=no">
+<title>Kithe presents Marblation</title>
+<style>
+  html,body{margin:0;height:100%;background:#050608;overflow:hidden;font-family:system-ui,-apple-system,"Segoe UI",Roboto,sans-serif;-webkit-user-select:none;user-select:none}
+  #all{position:fixed;inset:0;transition:opacity .3s ease}
+  canvas{display:block;position:absolute;inset:0}
+  .t{position:absolute;left:0;right:0;text-align:center;pointer-events:none;opacity:0;transition:opacity .35s ease}
+  /* "etched" inside the glass: light text with an inner-dark edge */
+  #presents{top:46%;font-size:19px;letter-spacing:.42em;font-weight:700;color:rgba(235,250,255,.95);
+    text-shadow:0 1px 0 rgba(255,255,255,.35),0 -1px 0 rgba(0,20,40,.55),0 0 14px rgba(150,220,255,.35)}
+  #word{bottom:17%;font-size:clamp(30px,10.5vw,54px);font-weight:800;letter-spacing:.08em;
+    background:linear-gradient(180deg,#ffffff 0%,#dfe7ef 38%,#8d99a6 52%,#f4f7fa 64%,#b9c3cd 100%);-webkit-background-clip:text;background-clip:text;color:transparent;
+    filter:drop-shadow(0 2px 6px rgba(0,0,0,.7))}
+  #skip{bottom:5%;font-size:12px;letter-spacing:.12em;color:rgba(255,255,255,.62);
+    display:inline-block;width:auto;left:50%;right:auto;transform:translateX(-50%);padding:7px 14px;border-radius:14px;
+    background:linear-gradient(135deg,rgba(255,255,255,.16),rgba(255,255,255,.05));border:1px solid rgba(255,255,255,.28);box-shadow:inset 0 1px 0 rgba(255,255,255,.25)}
+  #glassveil{position:absolute;inset:0;pointer-events:none;opacity:0;transition:opacity .4s ease;
+    background:radial-gradient(ellipse at 50% 45%,rgba(160,215,255,.10) 0%,rgba(40,90,140,.35) 55%,rgba(5,10,20,.85) 100%)}
+</style></head>
+<body><div id="all">
+<div id="glassveil"></div>
+<div id="presents" class="t">KITHE PRESENTS</div>
+<div id="word" class="t">MARBLATION</div>
+<div id="skip" class="t">tap to skip</div>
+</div>
+<script src="three.min.js"></script>
+<script>
+'use strict';
+/* Marblation's Kithe opening (CC's design from the Log "Kithe openings compared, presentation improved", section 2;
+   built 2026-11-16). About 10 s, light for the POCO: no transmission, no blur, no post effects; reflections are
+   small painted pictures (one per world), the bar's mirror is a flipped copy under a dark see-through top. */
+const Q = new URLSearchParams(location.search);
+const ES = Q.get('es') === '1', MUTE = Q.get('mute') === '1', CALM = Q.get('calm') === '1';
+const AT = Q.has('at') ? parseFloat(Q.get('at')) : (CALM ? 9.6 : -1);   // tests freeze the clock; calm mode shows the still logo      // tests: freeze the clock at this second
+if (ES) { document.getElementById('presents').textContent = 'KITHE PRESENTA'; document.getElementById('skip').textContent = 'toca para saltar'; }
+const B = window.Kithe || { clink(){}, done(){}, skip(){}, stats(){} };
+const END = 11.2;
+
+const renderer = new THREE.WebGLRenderer({ antialias: true });
+renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, 1.75));
+renderer.setSize(innerWidth, innerHeight);
+renderer.outputEncoding = THREE.sRGBEncoding;
+document.getElementById('all').prepend(renderer.domElement);
+const scene = new THREE.Scene();
+scene.background = new THREE.Color('#050608');
+scene.fog = new THREE.Fog('#050608', 4.5, 13);
+// portrait phones see less width: step the camera back so the marble and the M fit
+const FIT = () => Math.max(1, 0.62 / (innerWidth / innerHeight));
+const halfW = d => d * Math.tan(20 * Math.PI / 180) * (innerWidth / innerHeight);
+const F0 = FIT(), HW_OUT = halfW(4.5 * F0), HW_M = halfW(5.0 * F0);
+const cam = new THREE.PerspectiveCamera(40, innerWidth / innerHeight, 0.02, 60);
+addEventListener('resize', () => { renderer.setSize(innerWidth, innerHeight); cam.aspect = innerWidth / innerHeight; cam.updateProjectionMatrix(); });
+
+/* ---------- painted reflection pictures (equirectangular, tiny) ---------- */
+function env(paint) {
+  const c = document.createElement('canvas'); c.width = 256; c.height = 128; const x = c.getContext('2d'); paint(x, 256, 128);
+  const t = new THREE.CanvasTexture(c); t.mapping = THREE.EquirectangularReflectionMapping; t.encoding = THREE.sRGBEncoding; return t;
+}
+function sky(x, w, h, top, mid, low) { const g = x.createLinearGradient(0, 0, 0, h); g.addColorStop(0, top); g.addColorStop(.5, mid); g.addColorStop(1, low); x.fillStyle = g; x.fillRect(0, 0, w, h); }
+function blobs(x, list) { for (const [cx, cy, r, col] of list) { const g = x.createRadialGradient(cx, cy, 0, cx, cy, r); g.addColorStop(0, col); g.addColorStop(1, 'rgba(0,0,0,0)'); x.fillStyle = g; x.fillRect(cx - r, cy - r, r * 2, r * 2); } }
+const ENV = {
+  bar: env((x, w, h) => { sky(x, w, h, '#0b0c10', '#1a1d24', '#050506'); blobs(x, [[60, 40, 34, 'rgba(255,240,220,.9)'], [190, 46, 26, 'rgba(255,230,200,.7)'], [128, 64, 90, 'rgba(90,110,140,.25)']]); }),
+  pub: env((x, w, h) => { sky(x, w, h, '#2a1606', '#7a4514', '#1a0d04'); blobs(x, [[40, 44, 30, 'rgba(255,200,110,.95)'], [130, 40, 24, 'rgba(255,215,140,.9)'], [210, 50, 30, 'rgba(255,170,70,.8)']]); x.fillStyle = 'rgba(60,30,10,.8)'; for (let i = 0; i < 9; i++) x.fillRect(i * 30, 78, 16, 30); }),
+  neon: env((x, w, h) => { sky(x, w, h, '#12021e', '#2b0b3e', '#05010a'); x.lineWidth = 5; x.strokeStyle = '#ff3d9a'; x.beginPath(); x.moveTo(20, 40); x.lineTo(110, 40); x.stroke(); x.strokeStyle = '#3df2ff'; x.beginPath(); x.moveTo(130, 56); x.lineTo(240, 56); x.stroke(); blobs(x, [[60, 40, 40, 'rgba(255,61,154,.6)'], [190, 56, 40, 'rgba(61,242,255,.55)']]); }),
+  factory: env((x, w, h) => { sky(x, w, h, '#0e0f12', '#3a2a1a', '#0a0705'); blobs(x, [[70, 60, 46, 'rgba(255,120,20,.95)'], [180, 40, 26, 'rgba(255,200,90,.8)']]); x.fillStyle = 'rgba(30,32,36,.9)'; for (let i = 0; i < 6; i++) x.fillRect(i * 46, 0, 8, h); }),
+  space: env((x, w, h) => { sky(x, w, h, '#01030c', '#06123a', '#010208'); x.fillStyle = '#fff'; for (let i = 0; i < 160; i++) { const r = Math.random() * 1.2 + .2; x.globalAlpha = Math.random() * .8 + .2; x.fillRect(Math.random() * w, Math.random() * h, r, r); } x.globalAlpha = 1; blobs(x, [[180, 50, 26, 'rgba(120,170,255,.8)'], [70, 70, 40, 'rgba(150,80,255,.35)']]); }),
+};
+
+/* ---------- the dark polished bar top ---------- */
+const light = new THREE.DirectionalLight('#fff3e0', 1.1); light.position.set(-2, 4, 3); scene.add(light);
+scene.add(new THREE.AmbientLight('#8090a0', 0.22));
+const spot = new THREE.PointLight('#ffe2b8', 1.2, 12); spot.position.set(1.5, 2.5, 1.5); scene.add(spot);
+const barTop = new THREE.Mesh(new THREE.PlaneGeometry(30, 30), new THREE.MeshPhongMaterial({ color: '#060406', specular: '#16110e', shininess: 140, transparent: true, opacity: 0.9 }));
+barTop.rotation.x = -Math.PI / 2; scene.add(barTop);
+// the mirror: everything that should reflect gets a twin below the top (y flipped)
+const mirror = new THREE.Group(); mirror.scale.y = -1; scene.add(mirror);
+// the far glint: one small star on the bar top that flashes once
+function glowTex(col) { const c = document.createElement('canvas'); c.width = c.height = 64; const x = c.getContext('2d'); const g = x.createRadialGradient(32, 32, 0, 32, 32, 32); g.addColorStop(0, 'rgba(255,255,255,1)'); g.addColorStop(.25, col); g.addColorStop(1, 'rgba(0,0,0,0)'); x.fillStyle = g; x.fillRect(0, 0, 64, 64); return new THREE.CanvasTexture(c); }
+const glint = new THREE.Sprite(new THREE.SpriteMaterial({ map: glowTex('rgba(255,235,200,.7)'), transparent: true, depthWrite: false, fog: false, blending: THREE.AdditiveBlending }));
+glint.position.set(0.5, 0.05, -4); scene.add(glint);
+
+/* ---------- the hero: a cat's-eye glass marble with Kithe's K inside ---------- */
+const R0 = 0.42;
+const hero = new THREE.Group(); scene.add(hero);
+const glassMat = new THREE.MeshPhongMaterial({ color: '#cfefff', specular: '#ffffff', shininess: 140, envMap: ENV.bar, reflectivity: 0.55, transparent: true, opacity: 0.32, depthWrite: false });
+const chromeMat = new THREE.MeshBasicMaterial({ color: '#ffffff', envMap: ENV.pub, transparent: true, opacity: 0 });
+const ballGeo = new THREE.SphereGeometry(1, 40, 28);
+const shellG = new THREE.Mesh(ballGeo, glassMat), shellC = new THREE.Mesh(ballGeo, chromeMat);
+shellG.scale.setScalar(R0); shellC.scale.setScalar(R0 * 1.002); shellC.renderOrder = 3; shellG.renderOrder = 2;
+const spin = new THREE.Group(); hero.add(spin);           // rolls with the marble
+// the cat's eye: a twisted coloured vane through the middle
+const vane = new THREE.Mesh(new THREE.PlaneGeometry(1.6 * R0, 0.32 * R0, 18, 4), new THREE.MeshPhongMaterial({ color: '#2fd1a0', emissive: '#0d4a3a', side: THREE.DoubleSide, shininess: 60 }));
+{ const p = vane.geometry.attributes.position; for (let i = 0; i < p.count; i++) { const x = p.getX(i), y = p.getY(i), a = x / R0 * 1.4; p.setXYZ(i, x, y * Math.cos(a), y * Math.sin(a)); } vane.geometry.computeVertexNormals(); }
+spin.add(vane); hero.add(shellG); hero.add(shellC);
+// Kithe's K: the same four extruded shapes as the Kithe 3D logo, held still against the roll so it stays readable
+const S = 200, CX = 512, CY = 511.5, mx = v => (v - CX) / S, my = v => (CY - v) / S;
+function roundedRect(x0, y0, x1, y1, r) { const s = new THREE.Shape(); s.moveTo(x0 + r.tl, y1); s.lineTo(x1 - r.tr, y1); if (r.tr) s.quadraticCurveTo(x1, y1, x1, y1 - r.tr); else s.lineTo(x1, y1); s.lineTo(x1, y0 + r.br); if (r.br) s.quadraticCurveTo(x1, y0, x1 - r.br, y0); else s.lineTo(x1, y0); s.lineTo(x0 + r.bl, y0); if (r.bl) s.quadraticCurveTo(x0, y0, x0, y0 + r.bl); else s.lineTo(x0, y0); s.lineTo(x0, y1 - r.tl); if (r.tl) s.quadraticCurveTo(x0, y1, x0 + r.tl, y1); else s.lineTo(x0, y1); s.closePath(); return s; }
+function petal(tip, corner, c1, c2) { const s = new THREE.Shape(); s.moveTo(tip[0], tip[1]); s.quadraticCurveTo(c1[0], c1[1], corner[0], corner[1]); s.quadraticCurveTo(c2[0], c2[1], tip[0], tip[1]); s.closePath(); return s; }
+const EX = { depth: 0.17, bevelEnabled: true, bevelThickness: 0.018, bevelSize: 0.018, bevelOffset: 0, bevelSegments: 2, curveSegments: 18 };
+const RR = 70 / S, RB = 55 / S, RS = 8 / S, KL = mx(360), KM = mx(468), KT = my(363), KB = my(660);
+const kParts = [
+  { s: roundedRect(KL, 0, KM, KT, { tl: RS, tr: RR, br: 0, bl: 0 }), c: '#2c8b9c' },
+  { s: roundedRect(KL, KB, KM, 0, { tl: 0, tr: 0, br: RR, bl: RB }), c: '#1b5c7d' },
+  { s: petal([KM, 0], [mx(668), KT], [mx(668), 0], [KM, KT]), c: '#35b77e' },
+  { s: petal([KM, 0], [mx(668), KB], [mx(668), 0], [KM, KB]), c: '#2c8f73' },
+];
+const kithe = new THREE.Group(), kin = new THREE.Group();
+kParts.forEach((p, i) => { const g = new THREE.ExtrudeGeometry(p.s, EX); g.translate(0, 0, -EX.depth / 2); const m = new THREE.Mesh(g, new THREE.MeshPhongMaterial({ color: p.c, shininess: 80, specular: '#99ccbb' })); m.position.z = i * 0.0012; kin.add(m); });
+{ const bb = new THREE.Box3().setFromObject(kin), c = bb.getCenter(new THREE.Vector3()); kin.position.set(-c.x, -c.y, -c.z); }
+kithe.add(kin); kithe.scale.setScalar(R0 * 0.36); kithe.position.z = R0 * 0.32; hero.add(kithe);
+const heroTwin = new THREE.Mesh(ballGeo, new THREE.MeshBasicMaterial({ color: '#9fb8c8', envMap: ENV.bar, transparent: true, opacity: 0.18, depthWrite: false })); mirror.add(heroTwin);
+
+/* ---------- the ten: plain spheres, each with its letter ---------- */
+const WORD = 'MARBLATION';
+const COLS = ['#ff3d7f', '#ffb020', '#3df2ff', '#7cff6b', '#b98cff', '#ff7a3d', '#ffe14d', '#4da6ff', '#ff5fd1', '#e9eef3'];
+function letterTex(ch) { const c = document.createElement('canvas'); c.width = c.height = 128; const x = c.getContext('2d'); x.font = '800 92px system-ui,Roboto,sans-serif'; x.textAlign = 'center'; x.textBaseline = 'middle'; x.lineWidth = 10; x.strokeStyle = 'rgba(0,0,0,.55)'; x.strokeText(ch, 64, 70); x.fillStyle = '#fff'; x.fillText(ch, 64, 70); const t = new THREE.CanvasTexture(c); t.encoding = THREE.sRGBEncoding; return t; }
+const ten = [], tenTwins = [];
+const SPACING = Math.min(0.365, 1.8 * HW_OUT / 10), rSmall = SPACING / 2.15;
+for (let i = 0; i < 10; i++) {
+  const g = new THREE.Group();
+  const ball = new THREE.Mesh(ballGeo, new THREE.MeshPhongMaterial({ color: COLS[i], specular: '#ffffff', shininess: 110, envMap: ENV.space, reflectivity: 0.28, combine: THREE.MixOperation }));
+  ball.scale.setScalar(rSmall); g.add(ball);
+  const lt = new THREE.Sprite(new THREE.SpriteMaterial({ map: letterTex(WORD[i]), transparent: true, depthTest: false })); lt.scale.setScalar(rSmall * 1.35); lt.renderOrder = 10; g.add(lt);
+  g.visible = false; scene.add(g); ten.push(g);
+  const tw = new THREE.Mesh(ballGeo, new THREE.MeshBasicMaterial({ color: COLS[i], transparent: true, opacity: 0.2, depthWrite: false })); tw.scale.setScalar(rSmall); tw.visible = false; mirror.add(tw); tenTwins.push(tw);
+}
+
+/* ---------- the M: a wavy chrome rollercoaster, and the three who come back ---------- */
+const mPts = [[-1.55, 0.05], [-1.42, 0.9], [-1.18, 1.18], [-0.92, 1.0], [-0.5, 0.38], [0, 0.2], [0.5, 0.38], [0.92, 1.0], [1.18, 1.18], [1.42, 0.9], [1.55, 0.05]]
+  .map(([x, y]) => new THREE.Vector3(x, y, 0));
+const mCurve = new THREE.CatmullRomCurve3(mPts, false, 'catmullrom', 0.5);
+const mTrack = new THREE.Group(); scene.add(mTrack);
+const railMat = new THREE.MeshBasicMaterial({ color: '#ffffff', envMap: ENV.neon, transparent: true, opacity: 0 });
+for (const dz of [-0.07, 0.07]) { const tube = new THREE.Mesh(new THREE.TubeGeometry(mCurve, 140, 0.022, 8, false), railMat); tube.position.z = dz; mTrack.add(tube); }
+{ // ties between the rails
+  const tie = new THREE.BoxGeometry(0.02, 0.02, 0.17);
+  for (let k = 0; k <= 30; k++) { const p = mCurve.getPointAt(k / 30); const m = new THREE.Mesh(tie, railMat); m.position.copy(p); m.position.y -= 0.02; mTrack.add(m); }
+}
+const mTwin = mTrack.clone(); mTwin.traverse(o => { if (o.material) { o.material = new THREE.MeshBasicMaterial({ color: '#8fa0b0', transparent: true, opacity: 0 }); } }); mirror.add(mTwin);
+const racerMat = new THREE.MeshBasicMaterial({ color: '#ffffff', envMap: ENV.pub });
+const racers = [
+  { r: 0.07, sy: 1, wob: 0, env: ENV.neon },   // the small
+  { r: 0.115, sy: 1, wob: 0, env: ENV.factory },  // the big
+  { r: 0.085, sy: 1.32, wob: 1, env: ENV.space },  // the wobbly egg
+].map(o => { const m = new THREE.Mesh(ballGeo, new THREE.MeshBasicMaterial({ color: '#ffffff', envMap: o.env })); m.scale.set(o.r, o.r * o.sy, o.r); m.visible = false; scene.add(m); return Object.assign(o, { m, u: 0 }); });
+const mBase = new THREE.Vector3(0, 0.35, 0);   // where the M sits on the bar top (raised a little)
+const MS = Math.min(1, 0.92 * HW_M / 1.6);      // the M always fits the screen's width
+mTrack.position.copy(mBase); mTwin.position.copy(mBase);
+for (const o of racers) { o.r *= Math.max(0.6, MS); o.m.scale.set(o.r, o.r * o.sy, o.r); }
+
+/* ---------- time and sound ---------- */
+const ease = t => t < 0 ? 0 : t > 1 ? 1 : t * t * (3 - 2 * t);
+const seg = (t, a, b) => ease((t - a) / (b - a));
+let fired = new Set();
+function once(key, t, at, f) { if (t >= at && !fired.has(key)) { fired.add(key); if (!MUTE && AT < 0) f(); } }
+// the four worlds' notes (one clink each at its own pitch) make the four-note tune
+const NOTES = [{ k: 'pub', at: 4.35, rate: 1.0 }, { k: 'neon', at: 4.85, rate: 1.26 }, { k: 'factory', at: 5.35, rate: 1.5 }, { k: 'space', at: 5.85, rate: 2.0 }];
+
+const t0 = performance.now();
+let last = t0, frames = 0, slow = 0, leaving = false;
+function frame(now) {
+  const t = AT >= 0 ? AT : (now - t0) / 1000;
+  const dt = Math.min(0.05, (now - last) / 1000); last = now; frames++; if (dt > 0.034) slow++;
+  // ---- 0 to 0.9 s: dark; one far glint and a single clink
+  const gl = Math.max(0, 1 - Math.abs(t - 0.5) / 0.35);
+  glint.material.opacity = gl; glint.scale.setScalar(0.3 + gl * 0.9); glint.visible = gl > 0;
+  once('glint', t, 0.45, () => B.clink(2.0, 0.35));
+  // ---- 0.8 to 2.6 s: the marble rolls onto the bar top
+  const roll = seg(t, 0.8, 2.6);
+  const hx = (-halfW(3.7 * F0) - R0 * 1.2) * (1 - roll);
+  hero.position.set(hx, R0, 0);
+  spin.rotation.z = -hx / R0;                    // rolling
+  kithe.rotation.set(0, Math.sin(t * 1.4) * 0.25, 0);   // turns against the roll: always readable
+  heroTwin.position.copy(hero.position); heroTwin.scale.setScalar(R0);
+  once('land', t, 2.45, () => B.clink(1.0, 0.5));
+  // ---- 2.6 to 4.0 s: the camera dives into the glass; KITHE PRESENTS etched inside
+  const dive = seg(t, 2.6, 3.3), out = seg(t, 3.75, 4.3);
+  const fit = FIT(); const camFar = new THREE.Vector3(0, 0.9 * fit, 3.6 * fit), camIn = new THREE.Vector3(hero.position.x, R0 + 0.02, 0.1);
+  const camOut = new THREE.Vector3(0.0, 1.0 * fit, 4.4 * fit);
+  const cp = camFar.clone().lerp(camIn, dive * (1 - out)).lerp(camOut, out);
+  cam.position.copy(cp);
+  // the camera holds still while the marble rolls in, then turns to it for the dive
+  const lx = hero.position.x * Math.max(dive, seg(t, 2.0, 2.6)) * (1 - out);
+  const look = new THREE.Vector3(lx, R0 * (1 - out) + 0.45 * out, 0);
+  cam.lookAt(look);
+  const inside = dive > 0.85 && out < 0.15;
+  document.getElementById('glassveil').style.opacity = inside ? 1 : 0;
+  document.getElementById('presents').style.opacity = (t > 2.95 && t < 3.85) ? 1 : 0;
+  shellG.visible = !inside;
+  // ---- 4.0 to 6.2 s: the glass freezes into mirror; it rolls and reflects the four worlds, one clink each
+  const freeze = seg(t, 3.95, 4.35);
+  chromeMat.opacity = freeze; glassMat.opacity = 0.32 * (1 - freeze);
+  vane.visible = freeze < 0.98 && !inside; kithe.visible = freeze < 0.98;
+  let w = 'pub'; for (const n of NOTES) if (t >= n.at - 0.12) w = n.k;
+  chromeMat.envMap = ENV[w]; heroTwin.material.envMap = ENV[w];
+  for (const n of NOTES) once('n' + n.k, t, n.at, () => B.clink(n.rate, 0.55));
+  if (t > 4.0) { const r2 = seg(t, 4.0, 6.2); const span = Math.max(0.2, HW_OUT - R0 * 1.3); hero.position.x = -span * 0.6 * Math.sin(r2 * Math.PI) + span * 0.5 * r2 * r2; spin.rotation.z = -hero.position.x / R0; heroTwin.position.copy(hero.position); }
+  // ---- 6.2 to 7.4 s: it splits into ten that spell MARBLATION, then race across; nine race off
+  const split = seg(t, 6.2, 6.6), go = seg(t, 7.1, 8.0);
+  const heroOn = t < 6.25;
+  hero.visible = heroOn; heroTwin.visible = heroOn;
+  once('split', t, 6.2, () => { B.clink(1.5, 0.4); setTimeout(() => B.clink(1.68, 0.3), 70); setTimeout(() => B.clink(1.33, 0.3), 140); });
+  for (let i = 0; i < 10; i++) {
+    const g = ten[i], tw = tenTwins[i];
+    const on = t >= 6.2 && (i === 0 ? t < 8.0 : t < 8.2);
+    g.visible = on; tw.visible = on;
+    if (!on) continue;
+    const sx = hero.position.x, lineX = (i - 4.5) * SPACING;
+    let x = sx + (lineX - sx) * split, y = rSmall + (R0 - rSmall) * (1 - split);
+    // the race: each its own pace; the M (i = 0) slows and stops in the middle
+    const pace = 1 + ((i * 37) % 10) / 14;
+    if (i > 0) x += go * go * 7 * pace; else x += (0 - lineX) * go;
+    g.position.set(x, y, 0); g.children[0].rotation.z = -x / rSmall;
+    tw.position.set(x, y, 0);
+  }
+  // ---- 7.4 to 8.6 s: the M marble stretches and flattens into the M-shaped rollercoaster
+  const grow = seg(t, 7.7, 8.6);
+  mTrack.visible = grow > 0; mTwin.visible = grow > 0;
+  mTrack.scale.set(MS * (0.15 + 0.85 * grow), MS * (0.05 + 0.95 * grow), 1); mTwin.scale.copy(mTrack.scale);
+  railMat.opacity = grow; mTwin.traverse(o => { if (o.material) o.material.opacity = 0.16 * grow; });
+  railMat.envMap = ENV[['pub', 'neon', 'factory', 'space'][Math.floor(t * 0.8) % 4]];
+  if (t > 7.75 && t < 8.1) { const m0 = ten[0]; m0.scale.set(1 + 2.5 * seg(t, 7.75, 8.05), 1 - 0.8 * seg(t, 7.75, 8.05), 1); } else ten[0].scale.set(1, 1, 1);
+  once('M', t, 7.8, () => B.clink(0.75, 0.5));
+  document.getElementById('word').style.opacity = t > 8.25 ? 1 : 0;
+  // ---- 8.6 s on: the small, the big and the wobbly egg run across the M, drifting apart and closer at random
+  const runOn = t > 8.55;
+  for (let k = 0; k < 3; k++) {
+    const o = racers[k]; o.m.visible = runOn; if (!runOn) continue;
+    const tt = t - 8.55;
+    // a slow shared pace plus each one's own wandering gap that keeps pulling back towards the others
+    const gap = 0.07 * Math.sin(tt * (0.9 + k * 0.37) + k * 2.1) * Math.sin(tt * 0.53 + k);
+    let u = (tt * 0.32 + 0.02 - k * 0.035 + gap); u = ((u % 1) + 1) % 1;
+    const p = mCurve.getPointAt(u), tan = mCurve.getTangentAt(u);
+    const nrm = new THREE.Vector3(-tan.y, tan.x, 0).normalize();
+    o.m.position.copy(p).multiplyScalar(MS).add(mBase).addScaledVector(nrm, o.r * o.sy + 0.03 * MS);
+    o.m.rotation.z = Math.atan2(tan.y, tan.x) + (o.wob ? Math.sin(tt * 9) * 0.35 : 0);
+    o.m.rotation.y = o.wob ? Math.sin(tt * 6.3) * 0.4 : 0;
+  }
+  // the camera eases to frame the M and the name
+  if (t > 7.4) { const f = seg(t, 7.4, 8.6); const camM = new THREE.Vector3(0, 1.05 * fit, 4.9 * fit); cam.position.lerp(camM, f); cam.lookAt(new THREE.Vector3(0, 0.62 * f + look.y * (1 - f), 0)); }
+  document.getElementById('skip').style.opacity = (t > 0.6 && t < END - 0.5) ? 1 : 0;
+  renderer.render(scene, cam);
+  if (AT < 0 && t >= END && !leaving) { leave(false); return; }
+  if (AT >= 0) { window.__ready = true; return; }
+  requestAnimationFrame(frame);
+}
+function leave(skipped) {
+  if (leaving) return; leaving = true;
+  try { B.stats(JSON.stringify({ frames, slow, skipped, secs: ((performance.now() - t0) / 1000).toFixed(1) })); } catch (e) { }
+  if (skipped) B.skip();
+  document.getElementById('all').style.opacity = 0;
+  setTimeout(() => B.done(), 320);
+}
+addEventListener('pointerdown', () => leave(true));
+if (CALM) {
+  // calm mode (Android "Remove animations"): the still logo for a moment, no motion
+  requestAnimationFrame(() => { frame(performance.now()); });
+  setTimeout(() => leave(false), 1800);
+} else requestAnimationFrame(frame);
+</script>
+</body></html>
