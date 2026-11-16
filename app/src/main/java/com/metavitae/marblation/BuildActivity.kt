@@ -1,0 +1,558 @@
+package com.metavitae.marblation
+
+import android.Manifest
+import android.app.Activity
+import android.content.pm.PackageManager
+import android.graphics.Canvas
+import android.graphics.Color
+import android.graphics.Paint
+import android.opengl.GLES11Ext
+import android.opengl.GLES20
+import android.opengl.GLSurfaceView
+import android.opengl.Matrix
+import android.os.Bundle
+import android.os.Handler
+import android.os.Looper
+import android.view.Gravity
+import android.view.MotionEvent
+import android.view.View
+import android.view.ViewGroup
+import android.view.WindowManager
+import android.widget.FrameLayout
+import android.widget.HorizontalScrollView
+import android.widget.LinearLayout
+import android.widget.TextView
+import com.google.ar.core.Anchor
+import com.google.ar.core.ArCoreApk
+import com.google.ar.core.Config
+import com.google.ar.core.Coordinates2d
+import com.google.ar.core.DepthPoint
+import com.google.ar.core.HitResult
+import com.google.ar.core.Plane
+import com.google.ar.core.Point
+import com.google.ar.core.Session
+import com.google.ar.core.TrackingState
+import com.metavitae.marblation.engine.Marble
+import com.metavitae.marblation.engine.Piece
+import com.metavitae.marblation.engine.Race
+import com.metavitae.marblation.engine.Route
+import java.io.File
+import java.nio.ByteBuffer
+import java.nio.ByteOrder
+import java.nio.FloatBuffer
+import javax.microedition.khronos.egl.EGLConfig
+import javax.microedition.khronos.opengles.GL10
+import kotlin.math.abs
+import kotlin.math.atan2
+import kotlin.math.sqrt
+
+/**
+ * The 8T: build the bar's own track by pointing at real places (ghost preview + drift check, founder Nov 16),
+ * then race ten googly-eyed marbles through it, with the commentators speaking.
+ */
+class BuildActivity : Activity(), GLSurfaceView.Renderer {
+    // ---------- what has been placed ----------
+    private class Spot(var placed: Route.Placed, var anchor: Anchor?, val wall: FloatArray?, val offset: FloatArray, var t0: FloatArray, var drifted: Boolean = false)
+    private val spots = ArrayList<Spot>()
+    private var family: Piece = Piece.START
+    private var replacing = -1
+    private var yawNudge = 0f; private var heightNudge = 0f
+
+    private lateinit var gl: GLSurfaceView
+    private lateinit var overlay: Labels
+    private lateinit var counter: TextView; private lateinit var bubble: TextView; private lateinit var picked: TextView
+    private lateinit var setBtn: TextView; private lateinit var raceBtn: TextView; private lateinit var testBtn: TextView
+    private lateinit var tray: LinearLayout; private lateinit var nudges: LinearLayout
+    private lateinit var results: LinearLayout
+    private val familyButtons = HashMap<Piece, MarbleButton>()
+    private val ui = Handler(Looper.getMainLooper())
+
+    private var session: Session? = null
+    private val stage = Stage()
+    private var tex = 0; private var bgProg = 0
+    private val quad: FloatBuffer = fb(floatArrayOf(-1f, -1f, 1f, -1f, -1f, 1f, 1f, 1f)); private val uv: FloatBuffer = fb(FloatArray(8))
+    private val view = FloatArray(16); private val proj = FloatArray(16)
+    private var w = 1; private var h = 1
+    private val camPos = FloatArray(3)
+    @Volatile private var aimHit: HitResult? = null
+    @Volatile private var aimPlaced: Route.Placed? = null
+    @Volatile private var aimWall: FloatArray? = null
+    @Volatile private var setRequest = false
+    private var searchStart = 0L
+    private var route: Route? = null
+    private var routeDirty = true
+    private var lastRouteBuild = 0L
+
+    // ---------- the race ----------
+    private enum class Mode { BUILD, TEST, RACE, DONE }
+    @Volatile private var mode = Mode.BUILD
+    private var race: Race? = null
+    private var raceT0 = 0L
+    private var testS = 0f
+    private var talk: Talk? = null
+    private lateinit var music: Music
+    private lateinit var link: Link
+    private val fanPicks = HashMap<Int, String>()
+    private var nextSfx = 0
+    private val es get() = Prefs.spanish(this)
+
+    override fun onCreate(b: Bundle?) {
+        super.onCreate(b)
+        window.addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON or WindowManager.LayoutParams.FLAG_FULLSCREEN)
+        music = Music(this)
+        link = Link(this)
+        link.onMessage = { parts, _ -> ui.post { onLink(parts) } }
+        buildUi()
+        if (checkSelfPermission(Manifest.permission.CAMERA) != PackageManager.PERMISSION_GRANTED) requestPermissions(arrayOf(Manifest.permission.CAMERA), 1)
+    }
+
+    // ---------- the screen (founder's sketch: camera picture, glass panels, googly-eyed tray) ----------
+    private fun buildUi() {
+        val root = FrameLayout(this)
+        gl = GLSurfaceView(this).apply { preserveEGLContextOnPause = true; setEGLContextClientVersion(2); setEGLConfigChooser(8, 8, 8, 8, 16, 0); setRenderer(this@BuildActivity); renderMode = GLSurfaceView.RENDERMODE_CONTINUOUSLY }
+        root.addView(gl)
+        overlay = Labels()
+        root.addView(overlay)
+        val m = Look.dpi(this, 16f)
+
+        counter = Look.text(this, "", 13f).apply { background = Look.glass(this@BuildActivity, 14f); setPadding(Look.dpi(context, 12f), Look.dpi(context, 8f), Look.dpi(context, 12f), Look.dpi(context, 8f)) }
+        root.addView(counter, FrameLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT, Gravity.TOP or Gravity.START).apply { setMargins(m, Look.dpi(this@BuildActivity, 40f), m, 0) })
+        val help = Look.button(this, "?") { Tutorial.show(this, root) }.apply { minHeight = 0; setPadding(Look.dpi(context, 16f), Look.dpi(context, 8f), Look.dpi(context, 16f), Look.dpi(context, 8f)) }
+        root.addView(help, FrameLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT, Gravity.TOP or Gravity.END).apply { setMargins(m, Look.dpi(this@BuildActivity, 40f), m, 0) })
+
+        bubble = Look.text(this, "", 14f).apply {
+            background = Look.glass(this@BuildActivity, 16f, 0x38FF3D7F, 0x99FF3D7F.toInt()); setPadding(Look.dpi(context, 12f), Look.dpi(context, 10f), Look.dpi(context, 12f), Look.dpi(context, 10f)); visibility = View.GONE
+        }
+        root.addView(bubble, FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT, Gravity.TOP).apply { setMargins(Look.dpi(this@BuildActivity, 72f), Look.dpi(this@BuildActivity, 92f), m, 0) })
+
+        // nudge: turn the piece, lift it, lower it (founder: nudge it, then tap to set)
+        nudges = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
+        fun nb(s: String, f: () -> Unit) = Look.button(this, s, false, f).apply { minHeight = 0; textSize = 18f; setPadding(Look.dpi(context, 14f), Look.dpi(context, 8f), Look.dpi(context, 14f), Look.dpi(context, 8f)) }
+        nudges.addView(nb("⟲") { yawNudge += 0.26f }); nudges.addView(nb("⟳") { yawNudge -= 0.26f }, lp(top = 8f))
+        nudges.addView(nb("▲") { heightNudge += 0.05f }, lp(top = 8f)); nudges.addView(nb("▼") { heightNudge -= 0.05f }, lp(top = 8f))
+        root.addView(nudges, FrameLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT, Gravity.END or Gravity.CENTER_VERTICAL).apply { marginEnd = m })
+
+        // the bottom tray
+        tray = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL; setPadding(m, m / 2, m, Look.dpi(context, 24f)); setBackgroundColor(0x00000000) }
+        tray.background = android.graphics.drawable.GradientDrawable(android.graphics.drawable.GradientDrawable.Orientation.TOP_BOTTOM, intArrayOf(0x000A0C12, 0xC00A0C12.toInt()))
+        picked = Look.text(this, "", 13f)
+        tray.addView(picked)
+        val fams = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL }
+        val order = listOf(Piece.START to 0xFF8A5A2B.toInt(), Piece.MOTOR to 0xFFB87333.toInt(), Piece.PORTAL_IN to 0xFF8A2BE2.toInt(), Piece.LAUNCHER to 0xFFFF4B2B.toInt(),
+            Piece.WATERFALL to 0xFF20C7E0.toInt(), Piece.ORBIT to 0xFFF2C230.toInt(), Piece.MAGIC to 0xFFFF5FA2.toInt(), Piece.FINISH to 0xFFC0C6CC.toInt())
+        for ((p, col) in order) {
+            val mb = MarbleButton(this, p.family, col, wonky = p == Piece.MAGIC)
+            mb.setOnClickListener { choose(p) }
+            familyButtons[p] = mb
+            fams.addView(mb, LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply { marginEnd = Look.dpi(this@BuildActivity, 4f) })
+        }
+        tray.addView(HorizontalScrollView(this).apply { isHorizontalScrollBarEnabled = false; addView(fams) }, lp(top = 8f))
+        testBtn = Look.button(this, "Test roll") { testRoll() }
+        setBtn = Look.button(this, "Set it", main = true) { setRequest = true }
+        raceBtn = Look.button(this, "Race!") { startRace() }
+        tray.addView(Look.row(this, 12f, testBtn, setBtn, raceBtn), lp(top = 16f))
+        root.addView(tray, FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT, Gravity.BOTTOM))
+
+        results = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL; background = Look.glass(this@BuildActivity, 20f, 0xD81A1C26.toInt()); setPadding(m, m, m, m); visibility = View.GONE }
+        root.addView(results, FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT, Gravity.CENTER).apply { setMargins(m, 0, m, 0) })
+
+        setContentView(root)
+        choose(Piece.START)
+        refreshCounter()
+        if (!Prefs.tutorialSeen(this)) ui.postDelayed({ Tutorial.show(this, root) }, 600)
+    }
+    private fun lp(top: Float = 0f) = LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply { topMargin = Look.dpi(this@BuildActivity, top) }
+
+    private fun choose(p: Piece) {
+        family = p; yawNudge = 0f; heightNudge = 0f
+        for ((k, b) in familyButtons) b.on = k == p || (p == Piece.PORTAL_OUT && k == Piece.PORTAL_IN)
+        val tip = when (p) {
+            Piece.START -> if (es) "Arranque · aquí salen las diez canicas" else "starts the race · the ten marbles roll out here"
+            Piece.FINISH -> if (es) "Meta · la campana de la última ronda" else "the finish line · last orders"
+            Piece.PORTAL_IN -> if (es) "Portal · primero la escotilla de entrada" else "first point at where it goes in"
+            Piece.PORTAL_OUT -> if (es) "Portal · ahora apunta a dónde sale" else "now point at where it comes out"
+            Piece.MOTOR -> if (es) "sube a todas · vuelve a juntar al grupo" else "lifts them all · brings the pack together"
+            Piece.WATERFALL -> if (es) "junta al grupo · mejor: Pesado" else "merges the pack · best: Heavy"
+            else -> "best: " + (p.best?.let { if (es) it.es else it.en } ?: "anyone")
+        }
+        picked.text = (if (replacing >= 0) "Point again › " else "${p.family} › ") + p.title + " · " + tip
+    }
+
+    private fun refreshCounter() {
+        val r = route
+        val len = r?.length ?: 0f
+        counter.text = "${spots.size} pieces · route %.1f m".format(len) + (if (fanPicks.isNotEmpty()) " · ${fanPicks.size} fan pick" else "")
+        val ready = r?.ready() == true && spots.none { it.drifted }
+        raceBtn.alpha = if (ready) 1f else 0.45f
+        testBtn.alpha = if ((r?.px?.size ?: 0) > 2) 1f else 0.45f
+    }
+
+    private fun say(text: String) {
+        bubble.text = text; bubble.visibility = View.VISIBLE
+        bubble.alpha = 0f; bubble.translationY = -12f
+        bubble.animate().alpha(1f).translationY(0f).setDuration(180).start()
+        ui.removeCallbacks(hideBubble); ui.postDelayed(hideBubble, 5200)
+    }
+    private val hideBubble = Runnable { bubble.animate().alpha(0f).setDuration(250).withEndAction { bubble.visibility = View.GONE }.start() }
+
+    /** Chuy reacts while you place (founder liked it: building is part of the show). */
+    private fun remark(p: Route.Placed) {
+        val hi = p.y - (spots.firstOrNull()?.placed?.y ?: p.y)
+        val en = when {
+            p.piece == Piece.START -> "The barrel! Ten marbles, one barrel, zero plan."
+            p.piece == Piece.FINISH -> "The bell! Somebody's going to win. Not me."
+            p.piece == Piece.PORTAL_IN -> "A hatch in the floor? Where does it go, Walt?"
+            p.piece == Piece.PORTAL_OUT -> "And out it comes there? Magic. Or plumbing."
+            p.onWall -> "On the wall? Bold."
+            hi > 0.8f -> "Up there? Who's going to see it, the bats?"
+            hi < -0.6f -> "Down there? Mind the shoes!"
+            p.piece == Piece.LAUNCHER -> "A nose. On the wall. Of course."
+            p.piece == Piece.MAGIC -> "Beer mugs? Now we're talking."
+            else -> "There? Classy."
+        }
+        val esT = when {
+            p.piece == Piece.START -> "¡El barril! Diez canicas, un barril y cero plan."
+            p.piece == Piece.FINISH -> "¡La campana! Alguien va a ganar. Yo no."
+            p.piece == Piece.PORTAL_IN -> "¿Una escotilla en el piso? ¿A dónde va, Walt?"
+            p.piece == Piece.PORTAL_OUT -> "¿Y sale por ahí? Magia. O plomería."
+            p.onWall -> "¿En la pared? Valiente."
+            hi > 0.8f -> "¿Hasta allá arriba? ¿Quién lo va a ver, los murciélagos?"
+            hi < -0.6f -> "¿Allá abajo? ¡Cuidado con los zapatos!"
+            p.piece == Piece.LAUNCHER -> "Una nariz. En la pared. Claro."
+            p.piece == Piece.MAGIC -> "¿Tarros de cerveza? Así sí."
+            else -> "¿Ahí? Qué elegante."
+        }
+        say("CHUY  " + if (es) esT else en)
+    }
+
+    // ---------- Google AR ----------
+    override fun onResume() {
+        super.onResume()
+        if (checkSelfPermission(Manifest.permission.CAMERA) == PackageManager.PERMISSION_GRANTED && session == null) {
+            try {
+                if (ArCoreApk.getInstance().requestInstall(this, true) == ArCoreApk.InstallStatus.INSTALL_REQUESTED) return
+                session = Session(this).also { s ->
+                    val c = Config(s)
+                    c.focusMode = Config.FocusMode.AUTO
+                    c.planeFindingMode = Config.PlaneFindingMode.HORIZONTAL_AND_VERTICAL
+                    c.updateMode = Config.UpdateMode.LATEST_CAMERA_IMAGE
+                    c.lightEstimationMode = Config.LightEstimationMode.DISABLED
+                    c.instantPlacementMode = Config.InstantPlacementMode.LOCAL_Y_UP
+                    if (s.isDepthModeSupported(Config.DepthMode.AUTOMATIC)) c.depthMode = Config.DepthMode.AUTOMATIC
+                    s.configure(c)
+                }
+                Diary.note(this, "AR session: depth " + (if (session?.isDepthModeSupported(Config.DepthMode.AUTOMATIC) == true) "supported" else "not supported"))
+            } catch (e: Exception) { say("Google AR could not start: ${e.javaClass.simpleName}. This phone may not have it."); Diary.note(this, "AR failed: $e") }
+        }
+        try { session?.resume() } catch (e: Exception) { }
+        gl.onResume()
+        link.open()
+        ui.post(hello)
+        if (Prefs.music(this) && mode == Mode.RACE) music.startTune()
+    }
+    override fun onPause() { super.onPause(); gl.onPause(); session?.pause(); ui.removeCallbacks(hello); talk?.stop(); music.stopTune() }
+    override fun onDestroy() { super.onDestroy(); session?.close(); talk?.shutdown(); music.release(); link.close() }
+    override fun onRequestPermissionsResult(rc: Int, p: Array<out String>, r: IntArray) { super.onRequestPermissionsResult(rc, p, r); if (r.firstOrNull() == PackageManager.PERMISSION_GRANTED) recreate() else say("The camera is needed to point at places in the bar.") }
+
+    private val hello = object : Runnable { override fun run() { link.broadcast("HELLO", mode.name); ui.postDelayed(this, 2000) } }
+
+    private fun onLink(parts: List<String>) {
+        if (parts.size >= 4 && parts[1] == "PICK" && (mode == Mode.BUILD || mode == Mode.DONE)) {
+            val id = parts[2].toIntOrNull() ?: return
+            if (id !in 0..9) return
+            val name = parts[3].replace(Regex("[|:,;]"), " ").trim().take(18)
+            fanPicks[id] = name
+            val base = if (es) Marble.PUB_ES[id] else Marble.PUB_EN[id]
+            say(if (es) "WALT  El público eligió a $base" + (if (name.isNotEmpty() && name != base) " y le puso «$name»." else ".") else "WALT  A fan picked $base" + (if (name.isNotEmpty() && name != base) " and named it \"$name\"." else "."))
+            music.clink(0.6f)
+            refreshCounter()
+        }
+    }
+
+    override fun onSurfaceCreated(g: GL10?, c: EGLConfig?) {
+        GLES20.glClearColor(0f, 0f, 0f, 1f)
+        val t = IntArray(1); GLES20.glGenTextures(1, t, 0); tex = t[0]
+        GLES20.glBindTexture(GLES11Ext.GL_TEXTURE_EXTERNAL_OES, tex)
+        GLES20.glTexParameteri(GLES11Ext.GL_TEXTURE_EXTERNAL_OES, GLES20.GL_TEXTURE_MIN_FILTER, GLES20.GL_LINEAR)
+        GLES20.glTexParameteri(GLES11Ext.GL_TEXTURE_EXTERNAL_OES, GLES20.GL_TEXTURE_MAG_FILTER, GLES20.GL_LINEAR)
+        bgProg = Shade.program("attribute vec2 p; attribute vec2 t; varying vec2 v; void main(){ v=t; gl_Position=vec4(p,0.0,1.0); }",
+            "#extension GL_OES_EGL_image_external : require\nprecision mediump float; varying vec2 v; uniform samplerExternalOES s; void main(){ gl_FragColor=vec4(texture2D(s,v).rgb,1.0); }")
+        stage.init()
+    }
+    override fun onSurfaceChanged(g: GL10?, width: Int, height: Int) { w = width; h = height; GLES20.glViewport(0, 0, w, h); session?.setDisplayGeometry(windowManager.defaultDisplay.rotation, w, h) }
+
+    override fun onDrawFrame(g: GL10?) {
+        GLES20.glClear(GLES20.GL_COLOR_BUFFER_BIT or GLES20.GL_DEPTH_BUFFER_BIT)
+        val s = session ?: return
+        try {
+            s.setCameraTextureName(tex)
+            val frame = s.update()
+            if (frame.hasDisplayGeometryChanged()) { quad.position(0); uv.position(0); frame.transformCoordinates2d(Coordinates2d.OPENGL_NORMALIZED_DEVICE_COORDINATES, quad, Coordinates2d.TEXTURE_NORMALIZED, uv) }
+            if (frame.timestamp != 0L) drawCamera()
+            val cam = frame.camera
+            if (cam.trackingState != TrackingState.TRACKING) { postLabels(emptyList(), lost = true); return }
+            cam.getViewMatrix(view, 0); cam.getProjectionMatrix(proj, 0, 0.03f, 60f)
+            cam.pose.let { camPos[0] = it.tx(); camPos[1] = it.ty(); camPos[2] = it.tz() }
+
+            updateSpots()
+            if (mode == Mode.BUILD) aim(frame, cam)
+            if (setRequest) { setRequest = false; setPiece() }
+            val now = System.currentTimeMillis()
+            if (routeDirty && now - lastRouteBuild > 400) { routeDirty = false; lastRouteBuild = now; rebuildRoute() }
+
+            val r = if (mode == Mode.RACE || mode == Mode.DONE) race?.route else route
+            r?.let { stage.buildRoute(it) }
+            for (sp in spots) {
+                val blink = if (sp.drifted) (0.5f + 0.5f * kotlin.math.sin(now / 160f)) else 0f
+                stage.drawPiece(sp.placed, view, proj, warn = blink)
+                sp.wall?.let { wl -> stage.drawBracket(wl, sp.placed, view, proj) }
+            }
+            if (r != null) stage.drawConnectors(view, proj, preview = mode == Mode.BUILD || mode == Mode.TEST)
+            if (mode == Mode.BUILD) aimPlaced?.let { stage.drawPiece(it, view, proj, ghost = true) }
+            when (mode) {
+                Mode.TEST -> route?.let { rt -> testS += 0.5f / 60f; stage.drawTestMarble(rt, testS, view, proj, camPos, now / 1000f); if (testS >= rt.length) ui.post { endTest() } }
+                Mode.RACE, Mode.DONE -> race?.let { rc ->
+                    val t = if (mode == Mode.DONE) rc.duration else (now - raceT0) / 1000f
+                    stage.drawMarbles(rc, t, view, proj, camPos, picked = fanPicks.keys.firstOrNull() ?: -1)
+                    if (mode == Mode.RACE) ui.post { raceTick(t) }
+                }
+                else -> {}
+            }
+            postLabels(spots.mapIndexedNotNull { i, sp -> project(sp.placed.x, sp.placed.y + 0.3f, sp.placed.z)?.let { Label(it[0], it[1], "${i + 1}", sp.drifted) } }, lost = false)
+        } catch (e: Exception) { }
+    }
+
+    /** The ghost: where the centre dot points, our design against the real place. Walls keep half a metre out. */
+    private fun aim(frame: com.google.ar.core.Frame, cam: com.google.ar.core.Camera) {
+        val cx = w / 2f; val cy = h * 0.46f
+        var hit: HitResult? = frame.hitTest(cx, cy).firstOrNull { r ->
+            when (val t = r.trackable) { is Plane -> t.isPoseInPolygon(r.hitPose); is DepthPoint -> true; is Point -> t.orientationMode == Point.OrientationMode.ESTIMATED_SURFACE_NORMAL; else -> false }
+        }
+        if (hit == null) {
+            if (searchStart == 0L) searchStart = System.currentTimeMillis()
+            if (System.currentTimeMillis() - searchStart > 3000) hit = frame.hitTestInstantPlacement(cx, cy, 1.2f).firstOrNull()
+        } else searchStart = 0L
+        aimHit = hit
+        if (hit == null) { aimPlaced = null; aimWall = null; return }
+        val hp = hit.hitPose
+        val p = floatArrayOf(hp.tx(), hp.ty(), hp.tz())
+        val n = hp.yAxis
+        val wall = abs(n[1]) < 0.5f && hit.trackable !is com.google.ar.core.InstantPlacementPoint
+        var pos = p
+        if (wall) {
+            // the normal must point back into the room, toward the phone
+            val toCam = floatArrayOf(camPos[0] - p[0], 0f, camPos[2] - p[2])
+            val nn = if (n[0] * toCam[0] + n[2] * toCam[2] < 0) floatArrayOf(-n[0], 0f, -n[2]) else floatArrayOf(n[0], 0f, n[2])
+            pos = Route.offWall(p, nn)
+            pos[1] -= 0.15f
+        }
+        // the piece faces away from you, plus the nudges
+        val f = cam.displayOrientedPose.zAxis
+        val yaw = atan2(-f[0], -f[2]) + yawNudge
+        val pc = if (replacing >= 0) spots[replacing].placed.piece else family
+        aimPlaced = Route.Placed(pc, pos[0], pos[1] + heightNudge, pos[2], yaw, wall)
+        aimWall = if (wall) p else null
+    }
+
+    private fun setPiece() {
+        val hit = aimHit; val pl = aimPlaced
+        if (hit == null || pl == null) { ui.post { say(if (es) "Todavía no encuentro ese lugar. Mueve el teléfono despacio." else "I can't find that spot yet. Move the phone slowly.") }; return }
+        val anchor = try { hit.createAnchor() } catch (e: Exception) { null } ?: return
+        val ap = anchor.pose
+        val offset = floatArrayOf(pl.x - ap.tx(), pl.y - ap.ty(), pl.z - ap.tz())
+        val sp = Spot(pl, anchor, aimWall?.clone(), offset, floatArrayOf(ap.tx(), ap.ty(), ap.tz()))
+        val idx = replacing
+        if (idx >= 0) { spots[idx].anchor?.detach(); spots[idx] = sp; replacing = -1 }
+        else spots.add(sp)
+        routeDirty = true
+        ui.post {
+            music.set(); remark(pl)
+            when {
+                pl.piece == Piece.PORTAL_IN && idx < 0 -> choose(Piece.PORTAL_OUT)
+                pl.piece == Piece.PORTAL_OUT && idx < 0 -> choose(Piece.MOTOR)
+                pl.piece == Piece.START && idx < 0 -> choose(Piece.MOTOR)
+                else -> choose(family)
+            }
+            refreshCounter()
+        }
+    }
+
+    /** Drift check (founder, Nov 16): where each piece should be vs where Google AR holds it now. */
+    private fun updateSpots() {
+        for (sp in spots) {
+            val a = sp.anchor ?: continue
+            if (a.trackingState == TrackingState.STOPPED) { sp.drifted = true; continue }
+            val p = a.pose
+            val moved = sqrt((p.tx() - sp.t0[0]).let { it * it } + (p.ty() - sp.t0[1]).let { it * it } + (p.tz() - sp.t0[2]).let { it * it })
+            val was = sp.drifted
+            sp.drifted = a.trackingState != TrackingState.TRACKING || moved > 0.12f
+            if (mode == Mode.BUILD && !sp.drifted) {
+                val nx = p.tx() + sp.offset[0]; val ny = p.ty() + sp.offset[1]; val nz = p.tz() + sp.offset[2]
+                if (abs(nx - sp.placed.x) + abs(ny - sp.placed.y) + abs(nz - sp.placed.z) > 0.01f) {
+                    sp.placed = Route.Placed(sp.placed.piece, nx, ny, nz, sp.placed.yaw, sp.placed.onWall); routeDirty = true
+                }
+            }
+            if (was != sp.drifted) ui.post { refreshCounter() }
+        }
+    }
+
+    private fun rebuildRoute() {
+        val list = spots.map { it.placed }
+        route = if (list.isEmpty()) null else Route(list)
+        ui.post {
+            refreshCounter()
+            route?.problems?.firstOrNull { it.contains("apart") }?.let { say("WALT  $it") }
+        }
+    }
+
+    private fun testRoll() {
+        val r = route ?: return
+        if (r.px.size < 3 || mode != Mode.BUILD) return
+        testS = 0f; mode = Mode.TEST; music.clink()
+    }
+    private fun endTest() { if (mode == Mode.TEST) mode = Mode.BUILD }
+
+    // ---------- the race ----------
+    private fun startRace() {
+        val r0 = route ?: return
+        if (!r0.ready()) { say("WALT  " + (r0.problems.firstOrNull() ?: "Place the start barrel and the finish bell.")); return }
+        if (spots.any { it.drifted }) { say(if (es) "WALT  Una pieza se movió. Apúntale otra vez antes de correr." else "WALT  A piece slipped. Point at it again before we race."); return }
+        val seed = System.currentTimeMillis()
+        val placedNow = spots.map { it.placed }
+        val rt = Route(placedNow)
+        val field = Marble.field(seed)
+        for ((id, n) in fanPicks) if (n.isNotEmpty()) field[id].fanName = n
+        race = Race(rt, field, seed)
+        stage.buildRoute(rt)
+        mode = Mode.RACE; nextSfx = 0
+        raceT0 = System.currentTimeMillis()
+        tray.visibility = View.GONE; nudges.visibility = View.GONE; results.visibility = View.GONE
+        talk?.shutdown()
+        talk = Talk(this, es, Prefs.spicy(this)).also { tk ->
+            tk.onLine = { who, text -> ui.post { say(who.name + "  " + text); music.duck = 0.35f } }
+            tk.onRitual = { k -> if (k == "last") ui.post { music.excited = true; music.drumRoll() } }
+        }
+        // the voices need a moment to wake; the race starts right away and the opening line follows
+        ui.postDelayed({ race?.let { rc -> talk?.start(rc, fanPicks.keys.firstOrNull() ?: -1, fanPicks.values.firstOrNull() ?: "") } }, 400)
+        music.excited = false
+        if (Prefs.music(this)) music.startTune()
+        music.barrel()
+        val picks = fanPicks.entries.joinToString(",") { "${it.key}:${it.value}" }
+        link.broadcast("RACE", "$seed", Route.encode(placedNow), picks)
+        Diary.note(this, "RACE seed $seed · ${rt.pieces.size} pieces · %.1f m · %.0f s · order ${race!!.order.joinToString(" ")}".format(rt.length, race!!.duration))
+    }
+
+    private var lastClock = 0L
+    private fun raceTick(t: Float) {
+        val rc = race ?: return
+        if (mode != Mode.RACE) return
+        talk?.tick(t)
+        if (talk?.speaking != true) music.duck = 1f
+        val now = System.currentTimeMillis()
+        if (now - lastClock > 500) { lastClock = now; link.broadcast("CLOCK", "${rc.seed}", "%.2f".format(java.util.Locale.US, t)) }
+        while (nextSfx < rc.events.size && rc.events[nextSfx].t <= t) {
+            val e = rc.events[nextSfx++]
+            when (e.type) {
+                Race.Ev.PORTAL_IN -> if (e.a % 3 == 0) music.hatchIn()
+                Race.Ev.PORTAL_OUT -> if (e.a % 3 == 0) music.ding()
+                Race.Ev.LAUNCH -> music.sneeze()
+                Race.Ev.SPLASH -> music.splash()
+                Race.Ev.MUGS -> music.magic()
+                Race.Ev.TIGHT_PACK -> { music.clink(0.5f); music.clink(0.35f) }
+                Race.Ev.FINISH -> music.lastOrdersBell()
+                else -> {}
+            }
+        }
+        val places = rc.placesAt(t)
+        counter.text = (if (es) "1° " else "1st ") + rc.marbles[places[0]].name(es) + " · " + "%.0f s".format(t)
+        if (t >= rc.duration) finishRace(rc)
+    }
+
+    private fun finishRace(rc: Race) {
+        mode = Mode.DONE
+        music.excited = false
+        ui.postDelayed({ music.stopTune() }, 6000)
+        results.removeAllViews()
+        results.addView(Look.text(this, if (es) "Resultados" else "Results", 20f, true))
+        for (k in 0 until Race.N) {
+            val id = rc.order[k]; val mb = rc.marbles[id]
+            val row = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER_VERTICAL }
+            row.addView(View(this).apply { background = android.graphics.drawable.GradientDrawable().apply { shape = android.graphics.drawable.GradientDrawable.OVAL; setColor(Pal.hex(Pal.marbles[id])) } }, LinearLayout.LayoutParams(Look.dpi(this, 14f), Look.dpi(this, 14f)))
+            row.addView(Look.text(this, "  ${k + 1}.  ${mb.name(es)}", 15f, k == 0))
+            row.addView(Look.text(this, "  · ${if (es) mb.cls.es else mb.cls.en}" + (if (fanPicks.containsKey(id)) (if (es) " · del público" else " · fan's pick") else ""), 13f, false, 0xCCFFFFFF.toInt()))
+            results.addView(row, lp(top = if (k == 0) 12f else 4f))
+        }
+        val again = Look.button(this, if (es) "Otra carrera" else "Race again", main = true) { results.visibility = View.GONE; mode = Mode.BUILD; tray.visibility = View.VISIBLE; startRace() }
+        val edit = Look.button(this, if (es) "Cambiar pista" else "Change the track") { results.visibility = View.GONE; mode = Mode.BUILD; tray.visibility = View.VISIBLE; nudges.visibility = View.VISIBLE; refreshCounter() }
+        results.addView(Look.row(this, 12f, edit, again), lp(top = 16f))
+        results.visibility = View.VISIBLE; results.alpha = 0f; results.scaleX = 0.96f; results.scaleY = 0.96f
+        results.animate().alpha(1f).scaleX(1f).scaleY(1f).setDuration(220).start()
+        link.broadcast("DONE", "${rc.seed}")
+    }
+
+    // ---------- the numbered labels and slipped warnings, over the camera ----------
+    private class Label(val x: Float, val y: Float, val text: String, val drifted: Boolean)
+    @Volatile private var labels: List<Label> = emptyList()
+    @Volatile private var lostTracking = false
+    private fun postLabels(l: List<Label>, lost: Boolean) { labels = l; lostTracking = lost; overlay.postInvalidate() }
+    private fun project(x: Float, y: Float, z: Float): FloatArray? {
+        val vp = FloatArray(16); Matrix.multiplyMM(vp, 0, proj, 0, view, 0)
+        val v = floatArrayOf(x, y, z, 1f); val o = FloatArray(4); Matrix.multiplyMV(o, 0, vp, 0, v, 0)
+        if (o[3] <= 0.01f) return null
+        return floatArrayOf((o[0] / o[3] * 0.5f + 0.5f) * w, (1f - (o[1] / o[3] * 0.5f + 0.5f)) * h)
+    }
+
+    private inner class Labels : View(this@BuildActivity) {
+        private val p = Paint(Paint.ANTI_ALIAS_FLAG); private val tp = Paint(Paint.ANTI_ALIAS_FLAG).apply { textAlign = Paint.Align.CENTER; isFakeBoldText = true }
+        private val small = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = Look.WARN; textSize = Look.dp(this@BuildActivity, 12f); textAlign = Paint.Align.CENTER }
+        init { setOnTouchListener { _, e -> if (e.action == MotionEvent.ACTION_UP) tapLabel(e.x, e.y) else e.action == MotionEvent.ACTION_DOWN } }
+        override fun onDraw(c: Canvas) {
+            val r = Look.dp(context, 13f)
+            tp.textSize = Look.dp(context, 13f)
+            // the aim dot
+            if (mode == Mode.BUILD) { p.style = Paint.Style.STROKE; p.strokeWidth = Look.dp(context, 2f); p.color = Color.WHITE; c.drawCircle(width / 2f, height * 0.46f, Look.dp(context, 8f), p) }
+            p.style = Paint.Style.FILL
+            for (l in labels) {
+                val blink = l.drifted && (System.currentTimeMillis() / 400) % 2 == 0L
+                p.color = if (l.drifted) Look.WARN else Look.CHROME
+                if (blink) { p.alpha = 90; c.drawCircle(l.x, l.y, r * 1.7f, p); p.alpha = 255 }
+                c.drawCircle(l.x, l.y, r, p)
+                tp.color = 0xFF111111.toInt(); c.drawText(l.text, l.x, l.y + tp.textSize * 0.36f, tp)
+                if (l.drifted) c.drawText(if (es) "${l.text} se movió · apúntale otra vez" else "${l.text} slipped · point at me again", l.x, l.y + r * 2.4f, small)
+            }
+            if (lostTracking) { small.color = Color.WHITE; c.drawText(if (es) "Buscando el lugar… mueve el teléfono despacio" else "Finding the room… move the phone slowly", width / 2f, height * 0.4f, small); small.color = Look.WARN }
+            if (labels.any { it.drifted }) postInvalidateDelayed(200)
+        }
+        private fun tapLabel(x: Float, y: Float): Boolean {
+            val r = Look.dp(context, 26f)
+            val i = labels.indexOfFirst { abs(it.x - x) < r && abs(it.y - y) < r }
+            if (i < 0 || mode != Mode.BUILD) return false
+            replacing = i; choose(spots[i].placed.piece)
+            say(if (es) "Apunta a donde va la pieza ${i + 1} y toca «Set it»." else "Point at where piece ${i + 1} belongs and tap Set it.")
+            return true
+        }
+    }
+
+    private fun drawCamera() {
+        GLES20.glDisable(GLES20.GL_DEPTH_TEST); GLES20.glDisable(GLES20.GL_BLEND)
+        GLES20.glUseProgram(bgProg)
+        GLES20.glActiveTexture(GLES20.GL_TEXTURE0); GLES20.glBindTexture(GLES11Ext.GL_TEXTURE_EXTERNAL_OES, tex)
+        val pa = GLES20.glGetAttribLocation(bgProg, "p"); val ta = GLES20.glGetAttribLocation(bgProg, "t")
+        quad.position(0); uv.position(0)
+        GLES20.glVertexAttribPointer(pa, 2, GLES20.GL_FLOAT, false, 0, quad); GLES20.glVertexAttribPointer(ta, 2, GLES20.GL_FLOAT, false, 0, uv)
+        GLES20.glEnableVertexAttribArray(pa); GLES20.glEnableVertexAttribArray(ta)
+        GLES20.glDrawArrays(GLES20.GL_TRIANGLE_STRIP, 0, 4)
+        GLES20.glDisableVertexAttribArray(pa); GLES20.glDisableVertexAttribArray(ta)
+    }
+    private fun fb(a: FloatArray): FloatBuffer = ByteBuffer.allocateDirect(a.size * 4).order(ByteOrder.nativeOrder()).asFloatBuffer().apply { put(a); position(0) }
+}
+
+/** A plain-text diary of what happened, in the app's own files folder, so CC can read the results after a test. */
+object Diary {
+    fun note(c: android.content.Context, s: String) {
+        try {
+            val d = c.getExternalFilesDir(null) ?: c.filesDir
+            File(d, "diary.txt").appendText(java.text.SimpleDateFormat("yyyy-MM-dd HH:mm:ss", java.util.Locale.US).format(java.util.Date()) + "  " + s + "\n")
+        } catch (e: Exception) { }
+    }
+}

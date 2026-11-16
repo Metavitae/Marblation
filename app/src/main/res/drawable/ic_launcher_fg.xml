@@ -1,0 +1,9 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Placeholder from the founder's chosen logo idea (an M drawn as a wavy coaster track, three unlike marbles on top). -->
+<vector xmlns:android="http://schemas.android.com/apk/res/android" android:width="108dp" android:height="108dp" android:viewportWidth="108" android:viewportHeight="108">
+    <path android:strokeColor="#FFE9EEF3" android:strokeWidth="5.5" android:strokeLineCap="round" android:strokeLineJoin="round" android:fillColor="#00000000"
+        android:pathData="M30,74 C30,60 33,42 39,42 C46,42 48,62 54,62 C60,62 62,42 69,42 C75,42 78,60 78,74" />
+    <path android:fillColor="#FFFF3D7F" android:pathData="M39,35 m-4,0 a4,4 0 1,0 8,0 a4,4 0 1,0 -8,0" />
+    <path android:fillColor="#FF20C7E0" android:pathData="M49,33 m-6,0 a6,6 0 1,0 12,0 a6,6 0 1,0 -12,0" />
+    <path android:fillColor="#FFF2C230" android:pathData="M60,34 m-4,0 a4,5.5 0 1,0 8,0 a4,5.5 0 1,0 -8,0" />
+</vector>

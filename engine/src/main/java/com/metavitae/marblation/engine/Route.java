@@ -1,0 +1,221 @@
+package com.metavitae.marblation.engine;
+
+import java.util.ArrayList;
+import java.util.List;
+
+/**
+ * A bar's route: the pieces in the order they were placed, joined by connectors.
+ * Every bar is its own track (founder): the route comes from where the pieces were pointed at.
+ * Connectors stretch and bend to any length but keep the designed WIDTH, and their kind comes from the room:
+ * a rail across, an escalator up, a waterfall or parachutes down, a flight after a launcher.
+ */
+public class Route {
+    /** The designed corridor width (metres). It never changes, whatever the connector looks like. */
+    public static final float WIDTH = 0.16f;
+    /** How far the run keeps out from a wall (founder: about half a metre). */
+    public static final float WALL_GAP = 0.5f;
+    /** Farther than this between two pieces and the app asks for a piece in between (Google AR holds things best within ~8 m of an anchor). */
+    public static final float MAX_GAP = 6f;
+
+    public enum Seg { PIECE, RAIL, LIFT, FALLS, PARACHUTE, FLIGHT, TRANSIT }
+
+    /** One placed piece: where its centre is, which way it faces, and whether it hangs on a wall. */
+    public static class Placed {
+        public final Piece piece;
+        public float x, y, z, yaw;
+        public final boolean onWall;
+        public Placed(Piece piece, float x, float y, float z, float yaw, boolean onWall) {
+            this.piece = piece; this.x = x; this.y = y; this.z = z; this.yaw = yaw; this.onWall = onWall;
+        }
+        public float[] fwd() { return new float[]{(float) Math.sin(yaw), 0, (float) Math.cos(yaw)}; }
+        public float[] right() { return new float[]{(float) Math.cos(yaw), 0, -(float) Math.sin(yaw)}; }
+        /** A point of the piece's own frame, in the room. */
+        public float[] world(float[] l) {
+            float[] f = fwd(), r = right();
+            return new float[]{x + l[0] * r[0] + l[2] * f[0], y + l[1], z + l[0] * r[2] + l[2] * f[2]};
+        }
+    }
+
+    /** One connector between two pieces. */
+    public static class Connector {
+        public final Seg kind; public final int from, to; public final float length;
+        Connector(Seg kind, int from, int to, float length) { this.kind = kind; this.from = from; this.to = to; this.length = length; }
+    }
+
+    public final List<Placed> pieces;
+    public final List<Connector> connectors = new ArrayList<>();
+    public final List<String> problems = new ArrayList<>();
+    // the path, point by point
+    public float[] px = new float[0], py = new float[0], pz = new float[0], ps = new float[0];
+    public Seg[] seg = new Seg[0];
+    /** Which piece (for PIECE points) or connector (otherwise) a point belongs to. */
+    public int[] owner = new int[0];
+    public float finishS, length;
+
+    public Route(List<Placed> placed) {
+        this.pieces = order(placed);
+        build();
+    }
+
+    /** The start barrel first and the finish bell last; everything else in the order placed. */
+    private static List<Placed> order(List<Placed> in) {
+        List<Placed> out = new ArrayList<>();
+        for (Placed p : in) if (p.piece == Piece.START) { out.add(p); break; }
+        for (Placed p : in) if (p.piece != Piece.START && p.piece != Piece.FINISH) out.add(p);
+        for (Placed p : in) if (p.piece == Piece.FINISH) { out.add(p); break; }
+        return out;
+    }
+
+    public boolean ready() { return problems.isEmpty() && !pieces.isEmpty() && pieces.get(0).piece == Piece.START && pieces.get(pieces.size() - 1).piece == Piece.FINISH; }
+
+    private final List<float[]> pts = new ArrayList<>();
+    private final List<Seg> segs = new ArrayList<>();
+    private final List<Integer> owners = new ArrayList<>();
+
+    private void add(float[] p, Seg s, int owner) { pts.add(p); segs.add(s); owners.add(owner); }
+
+    private void build() {
+        boolean hasStart = false, hasFinish = false;
+        for (Placed p : pieces) { if (p.piece == Piece.START) hasStart = true; if (p.piece == Piece.FINISH) hasFinish = true; }
+        if (!hasStart) problems.add("Place the Barrel Start");
+        if (!hasFinish) problems.add("Place the Last Orders Bell");
+        for (int i = 0; i < pieces.size(); i++) {
+            Placed pc = pieces.get(i);
+            List<float[]> local = pc.piece.path();
+            if (i > 0) {
+                Placed prev = pieces.get(i - 1);
+                float[] e = last(), eDir = lastDir();
+                float[] s0 = pc.world(local.get(0)), s1 = pc.world(local.get(1));
+                float[] sDir = norm(sub(s1, s0));
+                if (prev.piece == Piece.PORTAL_IN && pc.piece == Piece.PORTAL_OUT) connect(Seg.TRANSIT, i - 1, i, e, eDir, s0, sDir);
+                else {
+                    float d = dist(e, s0);
+                    if (d > MAX_GAP) problems.add(String.format("%s and %s are %.1f m apart: put a piece in between", prev.piece.title, pc.piece.title, d));
+                    connect(kindFor(prev.piece, e, s0), i - 1, i, e, eDir, s0, sDir);
+                }
+            }
+            for (int k = (i > 0 ? 1 : 0); k < local.size(); k++) add(pc.world(local.get(k)), Seg.PIECE, i);
+            if (pc.piece == Piece.FINISH) {
+                // the finish line is the middle of the bell's piece
+                finishMarker = pts.size() - local.size() / 2 - 1;
+            }
+        }
+        int n = pts.size();
+        px = new float[n]; py = new float[n]; pz = new float[n]; ps = new float[n]; seg = new Seg[n]; owner = new int[n];
+        float s = 0;
+        for (int i = 0; i < n; i++) {
+            float[] p = pts.get(i);
+            if (i > 0) s += segs.get(i) == Seg.TRANSIT ? TRANSIT_LEN / transitPoints : dist(pts.get(i - 1), p);
+            px[i] = p[0]; py[i] = p[1]; pz[i] = p[2]; ps[i] = s; seg[i] = segs.get(i); owner[i] = owners.get(i);
+        }
+        length = s;
+        finishS = finishMarker >= 0 && finishMarker < n ? ps[finishMarker] : s;
+    }
+    private int finishMarker = -1;
+    /** A portal's trip inside the walls counts as this many metres of travel (the marble is hidden meanwhile). */
+    public static final float TRANSIT_LEN = 0.7f;
+    private int transitPoints = 10;
+
+    /**
+     * A piece pointed at on a wall: its run keeps half a metre out into the room (founder), along the wall's
+     * horizontal normal. hit = the point on the wall, normal = the wall's normal (any length, pointing into the room).
+     */
+    public static float[] offWall(float[] hit, float[] normal) {
+        float l = (float) Math.hypot(normal[0], normal[2]);
+        if (l < 1e-5f) return hit.clone();
+        return new float[]{hit[0] + normal[0] / l * WALL_GAP, hit[1], hit[2] + normal[2] / l * WALL_GAP};
+    }
+
+    /** The connector's kind comes from the room: what the marbles must do to get from here to there. */
+    public static Seg kindFor(Piece prev, float[] e, float[] s) {
+        if (prev == Piece.LAUNCHER) return Seg.FLIGHT;
+        float dy = s[1] - e[1];
+        float h = (float) Math.hypot(s[0] - e[0], s[2] - e[2]);
+        if (dy > 0.06f) return Seg.LIFT;
+        if (dy < -0.8f) return Seg.PARACHUTE;
+        if (dy < -0.25f && -dy > 0.6f * h) return Seg.FALLS;
+        return Seg.RAIL;
+    }
+
+    private void connect(Seg kind, int from, int to, float[] e, float[] eDir, float[] s, float[] sDir) {
+        float d = dist(e, s);
+        int ci = connectors.size();
+        if (kind == Seg.TRANSIT) {
+            for (int k = 1; k <= transitPoints; k++) { float t = k / (float) transitPoints; add(lerp(e, s, t), Seg.TRANSIT, ci); }
+            connectors.add(new Connector(kind, from, to, TRANSIT_LEN));
+            return;
+        }
+        int n = Math.max(8, (int) (d / 0.02f));
+        float before = pathLen();
+        if (kind == Seg.FLIGHT) {
+            float hMax = 0.25f + 0.15f * d;
+            for (int k = 1; k < n; k++) { float t = k / (float) n; float[] p = lerp(e, s, t); p[1] += 4 * hMax * t * (1 - t); add(p, kind, ci); }
+        } else {
+            // a smooth curve leaving along the last piece's exit and arriving along the next piece's entry
+            float m = 0.6f * d;
+            for (int k = 1; k < n; k++) {
+                float t = k / (float) n, t2 = t * t, t3 = t2 * t;
+                float h00 = 2 * t3 - 3 * t2 + 1, h10 = t3 - 2 * t2 + t, h01 = -2 * t3 + 3 * t2, h11 = t3 - t2;
+                float[] p = new float[3];
+                for (int a = 0; a < 3; a++) p[a] = h00 * e[a] + h10 * m * eDir[a] + h01 * s[a] + h11 * m * sDir[a];
+                add(p, kind, ci);
+            }
+        }
+        connectors.add(new Connector(kind, from, to, pathLen() - before + dist(pts.get(pts.size() - 1), s)));
+    }
+
+    private float pathLen() { float l = 0; for (int i = 1; i < pts.size(); i++) l += dist(pts.get(i - 1), pts.get(i)); return l; }
+    private float[] last() { return pts.get(pts.size() - 1); }
+    private float[] lastDir() { int n = pts.size(); return n < 2 ? new float[]{0, 0, 1} : norm(sub(pts.get(n - 1), pts.get(n - 2))); }
+
+    /** Where a marble is at distance s along the path, shifted sideways by lane (metres from the middle). */
+    public float[] at(float s, float lane) {
+        int i = index(s);
+        int j = Math.min(i + 1, ps.length - 1);
+        float span = ps[j] - ps[i];
+        float t = span > 1e-6f ? (s - ps[i]) / span : 0;
+        float x = px[i] + (px[j] - px[i]) * t, y = py[i] + (py[j] - py[i]) * t, z = pz[i] + (pz[j] - pz[i]) * t;
+        float dx = px[j] - px[i], dz = pz[j] - pz[i];
+        float l = (float) Math.hypot(dx, dz);
+        if (l > 1e-5f) { x += -dz / l * lane; z += dx / l * lane; }
+        return new float[]{x, y, z};
+    }
+
+    /** The path point at or just before s (binary search). */
+    public int index(float s) {
+        if (ps.length == 0) return 0;
+        int lo = 0, hi = ps.length - 1;
+        if (s <= 0) return 0;
+        if (s >= ps[hi]) return hi;
+        while (hi - lo > 1) { int mid = (lo + hi) >>> 1; if (ps[mid] <= s) lo = mid; else hi = mid; }
+        return lo;
+    }
+
+    /** Slope (rise per metre of path) at s. */
+    public float slope(float s) {
+        int i = index(s), j = Math.min(i + 1, ps.length - 1);
+        float span = ps[j] - ps[i];
+        return span > 1e-6f && seg[j] != Seg.TRANSIT ? (py[j] - py[i]) / span : 0;
+    }
+
+    static float[] sub(float[] a, float[] b) { return new float[]{a[0] - b[0], a[1] - b[1], a[2] - b[2]}; }
+    static float dist(float[] a, float[] b) { float dx = a[0] - b[0], dy = a[1] - b[1], dz = a[2] - b[2]; return (float) Math.sqrt(dx * dx + dy * dy + dz * dz); }
+    static float[] norm(float[] a) { float l = (float) Math.sqrt(a[0] * a[0] + a[1] * a[1] + a[2] * a[2]); return l < 1e-9f ? new float[]{0, 0, 1} : new float[]{a[0] / l, a[1] / l, a[2] / l}; }
+    static float[] lerp(float[] a, float[] b, float t) { return new float[]{a[0] + (b[0] - a[0]) * t, a[1] + (b[1] - a[1]) * t, a[2] + (b[2] - a[2]) * t}; }
+
+    /** A short text form of the placed pieces, so the fan's phone can rebuild exactly the same route. */
+    public static String encode(List<Placed> in) {
+        StringBuilder b = new StringBuilder();
+        for (Placed p : in) b.append(p.piece.name()).append(',').append(p.x).append(',').append(p.y).append(',').append(p.z).append(',').append(p.yaw).append(',').append(p.onWall ? 1 : 0).append(';');
+        return b.toString();
+    }
+    public static List<Placed> decode(String s) {
+        List<Placed> out = new ArrayList<>();
+        for (String part : s.split(";")) {
+            if (part.isEmpty()) continue;
+            String[] f = part.split(",");
+            out.add(new Placed(Piece.valueOf(f[0]), Float.parseFloat(f[1]), Float.parseFloat(f[2]), Float.parseFloat(f[3]), Float.parseFloat(f[4]), f[5].equals("1")));
+        }
+        return out;
+    }
+}
