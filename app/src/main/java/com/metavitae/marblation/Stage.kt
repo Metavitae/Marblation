@@ -12,7 +12,7 @@ import kotlin.math.sin
 import kotlin.math.sqrt
 
 /**
- * Everything 3D: the pub's pieces, the connectors, the ten googly-eyed marbles. Shared by the 8T's AR view and the
+ * Everything 3D: the pub's pieces, the connectors, the ten marbles. Shared by the 8T's AR view and the
  * fan's phone. GL thread only.
  */
 class Stage {
@@ -20,7 +20,6 @@ class Stage {
     private val pieceMesh = HashMap<Piece, List<Pair<Solid, FloatArray>>>()
     private lateinit var ball: Solid; private lateinit var egg: Solid
     private lateinit var bubbles: Solid; private lateinit var band: Solid; private lateinit var bandStripe: Solid; private lateinit var dots: Solid
-    private lateinit var eyeWhite: Solid; private lateinit var pupil: Solid
     private lateinit var mug: List<Pair<Solid, FloatArray>>
     private lateinit var chute: List<Pair<Solid, FloatArray>>
     private lateinit var rod: Solid
@@ -29,6 +28,10 @@ class Stage {
     /** The floating things around a route (founder: flying, floating things in each theme, random movements). */
     private class Floater(val kind: Int, val x: Float, val y: Float, val z: Float, val size: Float, val seed: Float)
     private var floaters: List<Floater> = emptyList()
+    /** Each connector's stretch of the path (kind, first point, last point), for its own show. */
+    private var spans: List<Triple<Route.Seg, Int, Int>> = emptyList()
+    private lateinit var flag: Solid; private lateinit var wing: Solid
+    private val bunting = arrayOf(Pal.glassRed, Pal.foam, floatArrayOf(0.2f, 0.45f, 0.9f), Pal.beer, Pal.glassGreen)
     // the current route's connector meshes, by kind
     private var conn: List<Triple<Solid, FloatArray, Float>> = emptyList()
     private var builtFor: Route? = null
@@ -44,14 +47,14 @@ class Stage {
         bandStripe = Builder().apply { torus(1.0f, 0.06f, 24, 4, cy = 0.17f); torus(1.0f, 0.06f, 24, 4, cy = -0.17f) }.build()
         dots = Builder().apply { val g = (1f + sqrt(5f)) / 2f; for (k in 0 until 9) { val y = 1f - 2f * (k + 0.5f) / 9f; val rr = sqrt(1f - y * y); val a = 2f * PI.toFloat() * k / g; ball(0.17f, rr * cos(a) * 0.97f, y * 1.32f * 0.97f, rr * sin(a) * 0.97f, 0.6f) } }.build()
         egg = Builder().apply { ball(1f, sy = 1.32f) }.build()
-        eyeWhite = Builder().apply { ball(1f) }.build()
-        pupil = Builder().apply { ball(1f) }.build()
         rod = Builder().apply { rod(floatArrayOf(0f, 0f, 0f), floatArrayOf(0f, 1f, 0f), 1f, 6) }.build()
         // the pub's start line: a chequered line at the barrel's mouth and a brass gate that lifts when the race starts
         gateBar = Builder().apply { rod(floatArrayOf(-Route.CLASSIC / 2 - 0.02f, 0f, 0f), floatArrayOf(Route.CLASSIC / 2 + 0.02f, 0f, 0f), 0.009f, 8); ball(0.016f, -Route.CLASSIC / 2 - 0.02f, 0f, 0f); ball(0.016f, Route.CLASSIC / 2 + 0.02f, 0f, 0f) }.build()
         startLine = Builder().apply { for (k in -3..3) if (k % 2 == 0) box(k * 0.023f, 0f, 0f, 0.023f, 0.004f, 0.03f) }.build()
         startDark = Builder().apply { for (k in -3..3) if (k % 2 != 0) box(k * 0.023f, 0f, 0f, 0.023f, 0.004f, 0.03f); for (x in floatArrayOf(-Route.CLASSIC / 2 - 0.02f, Route.CLASSIC / 2 + 0.02f)) rod(floatArrayOf(x, 0f, 0f), floatArrayOf(x, 0.16f, 0f), 0.007f, 6) }.build()
         cork = Builder().apply { tube(0.8f, 1f, -1f, 1f, 10) }.build()
+        flag = Builder().apply { tri(floatArrayOf(-1f, 0f, 0f), floatArrayOf(1f, 0f, 0f), floatArrayOf(0f, -1.6f, 0f)); tri(floatArrayOf(1f, 0f, 0f), floatArrayOf(-1f, 0f, 0f), floatArrayOf(0f, -1.6f, 0f)) }.build()
+        wing = Builder().apply { quad(floatArrayOf(0f, 0f, -0.5f), floatArrayOf(2.2f, 0.3f, -0.7f), floatArrayOf(2.4f, 0.3f, 0.4f), floatArrayOf(0f, 0f, 0.5f)); quad(floatArrayOf(0f, 0f, 0.5f), floatArrayOf(2.4f, 0.3f, 0.4f), floatArrayOf(2.2f, 0.3f, -0.7f), floatArrayOf(0f, 0f, -0.5f)) }.build()
         dart = listOf(Builder().apply { rod(floatArrayOf(0f, 0f, -1.4f), floatArrayOf(0f, 0f, 1.2f), 0.12f, 6); tube(0.0f, 0.18f, 1.2f, 1.2f, 6) }.build() to Pal.brass,
             Builder().apply { quad(floatArrayOf(0f, 0f, -1.4f), floatArrayOf(0f, 0.6f, -2.0f), floatArrayOf(0f, 0.6f, -1.2f), floatArrayOf(0f, 0f, -0.8f)); quad(floatArrayOf(0f, 0f, -1.4f), floatArrayOf(0f, -0.6f, -2.0f), floatArrayOf(0f, -0.6f, -1.2f), floatArrayOf(0f, 0f, -0.8f)) }.build() to Pal.glassRed)
         mug = listOf(
@@ -164,14 +167,16 @@ class Stage {
         builtFor = r
         // floaters: about two per piece, scattered up to 0.7 m round it, the same for the same route
         val rnd = java.util.Random((r.length * 1000).toLong() + r.pieces.size)
-        floaters = r.pieces.flatMap { p -> (0 until 2).map { Floater(rnd.nextInt(4), p.x + (rnd.nextFloat() - 0.5f) * 1.4f, p.y + 0.2f + rnd.nextFloat() * 0.6f, p.z + (rnd.nextFloat() - 0.5f) * 1.4f, 0.6f + rnd.nextFloat() * 0.8f, rnd.nextFloat() * 100f) } }
+        floaters = r.pieces.flatMap { p -> (0 until 3).map { Floater(rnd.nextInt(5), p.x + (rnd.nextFloat() - 0.5f) * 1.8f, p.y + 0.3f + rnd.nextFloat() * 0.9f, p.z + (rnd.nextFloat() - 0.5f) * 1.8f, 0.7f + rnd.nextFloat() * 0.9f, rnd.nextFloat() * 100f) } }
         val rails = Builder(); val floor = Builder(); val steps = Builder(); val water = Builder(); val sparks = Builder(); val chutes = Builder()
         val n = r.px.size
         var k = 0
+        val spanList = ArrayList<Triple<Route.Seg, Int, Int>>()
         while (k < n - 1) {
             val sg = r.seg[k + 1]
             var e = k + 1
             while (e < n - 1 && r.seg[e + 1] == sg) e++
+            if (sg != Route.Seg.PIECE && sg != Route.Seg.TRANSIT) spanList += Triple(sg, k, e)
             val w = Route.WIDTH / 2
             when (sg) {
                 Route.Seg.RAIL -> { rails.railsW(r.px, r.py, r.pz, k, e, r.wd, 0.006f, -0.005f); floor.ribbonW(r.px, r.py, r.pz, k, e, r.wd, -0.03f) }
@@ -186,6 +191,7 @@ class Stage {
             }
             k = e
         }
+        spans = spanList
         conn = listOfNotNull(
             if (!floor.empty) Triple(floor.build(), GLASS, 0.32f) else null,
             if (!steps.empty) Triple(steps.build(), Pal.darkWood, 1f) else null,
@@ -242,13 +248,101 @@ class Stage {
             val z = f.z + 0.18f * cos(t * 0.29f + k * 0.7f) + 0.07f * cos(t * 0.83f + k * 1.1f)
             Matrix.setIdentityM(m, 0); Matrix.translateM(m, 0, x, y, z)
             Matrix.rotateM(m, 0, (t * 23f + k * 40f) % 360f, sin(k), 1f, cos(k))
-            val sz = 0.02f * f.size
+            val sz = 0.06f * f.size
             Matrix.scaleM(m, 0, sz, sz, sz)
             when (f.kind) {
                 0 -> shade.draw(ball, m, view, proj, Pal.foam, floatArrayOf(0.15f, 0.15f, 0.15f), 0.35f, spec = 1.2f)
                 1 -> shade.draw(cork, m, view, proj, floatArrayOf(0.72f, 0.52f, 0.32f), Shade.NONE, spec = 0.1f)
                 2 -> for ((sol, c) in mug) shade.draw(sol, m, view, proj, c, Shade.NONE)
-                else -> { Matrix.scaleM(m, 0, 1.3f, 1.3f, 1.3f); for ((sol, c) in dart) shade.draw(sol, m, view, proj, c, Shade.NONE) }
+                3 -> { Matrix.scaleM(m, 0, 1.3f, 1.3f, 1.3f); for ((sol, c) in dart) shade.draw(sol, m, view, proj, c, Shade.NONE) }
+                else -> flyingMug(m, view, proj, t + k)
+            }
+        }
+    }
+
+    /** A beer mug with flapping wings (founder: flying things; the pub's flying pig is a flying pint). */
+    private val wm = FloatArray(16)
+    private fun flyingMug(base: FloatArray, view: FloatArray, proj: FloatArray, t: Float) {
+        for ((sol, c) in mug) shade.draw(sol, base, view, proj, c, Shade.NONE)
+        val flap = 35f * sin(t * 14f)
+        for (sgn in intArrayOf(-1, 1)) {
+            System.arraycopy(base, 0, wm, 0, 16); Matrix.translateM(wm, 0, 0f, 0.3f, 0f)
+            if (sgn < 0) Matrix.scaleM(wm, 0, -1f, 1f, 1f)
+            Matrix.rotateM(wm, 0, flap, 0f, 0f, 1f)
+            shade.draw(wing, wm, view, proj, Pal.white, floatArrayOf(0.25f, 0.25f, 0.25f), 0.9f)
+        }
+    }
+
+    /**
+     * Every connector puts on its own show (founder: "more spectacle for each connector"): rails get swaying pub
+     * bunting, escalators moving steps and rising bubbles, waterfalls splashing foam, parachute falls drifting
+     * confetti, flights twinkling sparks and winged beer mugs flying the arc.
+     */
+    fun drawSpectacle(view: FloatArray, proj: FloatArray, t: Float) {
+        val r = builtFor ?: return
+        blend(true)
+        for ((sg, a, b) in spans) {
+            val len = r.ps[b] - r.ps[a]; if (len < 0.05f) continue
+            fun at(f: Float): FloatArray { val s = r.ps[a] + len * (((f % 1f) + 1f) % 1f); return r.at(s, 0f) }
+            when (sg) {
+                Route.Seg.RAIL -> {
+                    val n = (len / 0.14f).toInt().coerceIn(2, 60)
+                    for (k in 0 until n) {
+                        val p = at(k / n.toFloat()); val sd = Builder.side(r.px, r.pz, r.index(r.ps[a] + len * k / n))
+                        val hw = r.wd[r.index(r.ps[a] + len * k / n)] / 2
+                        for (side in intArrayOf(-1, 1)) {
+                            Matrix.setIdentityM(m, 0); Matrix.translateM(m, 0, p[0] + side * sd[0] * hw, p[1] + 0.22f, p[2] + side * sd[1] * hw)
+                            Matrix.rotateM(m, 0, 18f * sin(t * 2.2f + k * 0.7f + side), 1f, 0f, 0f)
+                            Matrix.scaleM(m, 0, 0.025f, 0.025f, 0.025f)
+                            shade.draw(flag, m, view, proj, bunting[(k + if (side > 0) 2 else 0) % bunting.size], Shade.NONE, spec = 0.1f)
+                        }
+                    }
+                }
+                Route.Seg.LIFT -> {
+                    val n = (len / 0.09f).toInt().coerceIn(3, 50)
+                    for (k in 0 until n) {
+                        val p = at(k / n.toFloat() + t * 0.12f)
+                        Matrix.setIdentityM(m, 0); Matrix.translateM(m, 0, p[0], p[1] - 0.03f, p[2]); Matrix.scaleM(m, 0, 0.06f, 0.008f, 0.06f)
+                        shade.draw(ball, m, view, proj, Pal.brass, Pal.brassGlow, spec = 1f)
+                        if (k % 3 == 0) { Matrix.setIdentityM(m, 0); Matrix.translateM(m, 0, p[0] + 0.1f * sin(k * 1.7f), p[1] + ((t * 0.25f + k * 0.13f) % 0.5f), p[2] + 0.1f * cos(k * 1.3f)); Matrix.scaleM(m, 0, 0.012f, 0.012f, 0.012f); shade.draw(ball, m, view, proj, Pal.foam, floatArrayOf(0.2f, 0.2f, 0.2f), 0.5f, spec = 1.2f) }
+                    }
+                }
+                Route.Seg.FALLS -> {
+                    for (k in 0 until 24) {
+                        val p = at(k / 24f + t * 0.9f)
+                        val sp = 0.06f * sin(k * 2.3f)
+                        Matrix.setIdentityM(m, 0); Matrix.translateM(m, 0, p[0] + sp, p[1] + 0.02f, p[2] + 0.06f * cos(k * 1.9f)); Matrix.scaleM(m, 0, 0.011f, 0.011f, 0.011f)
+                        shade.draw(ball, m, view, proj, Pal.foam, floatArrayOf(0.25f, 0.2f, 0.1f), 0.8f, spec = 1f)
+                    }
+                    val end = r.at(r.ps[b], 0f)
+                    for (k in 0 until 8) { val a2 = k * 0.785f; val up = ((t * 1.6f + k * 0.37f) % 1f)
+                        Matrix.setIdentityM(m, 0); Matrix.translateM(m, 0, end[0] + 0.12f * up * cos(a2), end[1] + 0.15f * up * (1 - up) * 4f, end[2] + 0.12f * up * sin(a2)); Matrix.scaleM(m, 0, 0.01f, 0.01f, 0.01f)
+                        shade.draw(ball, m, view, proj, Pal.foam, Shade.NONE, 0.8f) }
+                }
+                Route.Seg.PARACHUTE -> {
+                    for (k in 0 until 18) {
+                        val p = at(k / 18f)
+                        val fall = (t * 0.15f + k * 0.11f) % 1f
+                        Matrix.setIdentityM(m, 0); Matrix.translateM(m, 0, p[0] + 0.25f * sin(k * 2.1f + t * 0.7f), p[1] + 0.6f - fall * 0.9f, p[2] + 0.25f * cos(k * 1.4f + t * 0.6f))
+                        Matrix.rotateM(m, 0, t * 90f + k * 40f, 1f, 1f, 0f); Matrix.scaleM(m, 0, 0.018f, 0.018f, 0.018f)
+                        shade.draw(flag, m, view, proj, if (k % 3 == 0) Pal.glassGreen else bunting[k % bunting.size], Shade.NONE, spec = 0.1f)
+                    }
+                }
+                Route.Seg.FLIGHT -> {
+                    for (k in 0 until 16) {
+                        val p = at(k / 16f); val tw = 0.5f + 0.5f * sin(t * 6f + k * 1.3f)
+                        Matrix.setIdentityM(m, 0); Matrix.translateM(m, 0, p[0], p[1] + 0.05f, p[2]); val z = 0.006f + 0.01f * tw; Matrix.scaleM(m, 0, z, z, z)
+                        shade.draw(ball, m, view, proj, Pal.beer, floatArrayOf(0.6f * tw, 0.45f * tw, 0.1f * tw), spec = 1.5f)
+                    }
+                    for (k in 0 until 2) {
+                        val f = (t * 0.18f + k * 0.5f) % 1f; val p = at(f); val q = at(f + 0.01f)
+                        Matrix.setIdentityM(m, 0); Matrix.translateM(m, 0, p[0], p[1] + 0.18f, p[2])
+                        Matrix.rotateM(m, 0, Math.toDegrees(kotlin.math.atan2((q[0] - p[0]).toDouble(), (q[2] - p[2]).toDouble())).toFloat(), 0f, 1f, 0f)
+                        Matrix.scaleM(m, 0, 0.035f, 0.035f, 0.035f)
+                        flyingMug(m, view, proj, t + k)
+                    }
+                }
+                else -> {}
             }
         }
     }
@@ -273,7 +367,7 @@ class Stage {
     }
 
     /**
-     * The ten marbles at time t. eye = the camera's position: every marble's googly eyes look at it, and when the
+     * The ten marbles at time t. eye = the camera's position (no eyes any more: founder, Nov 16, they made the marbles look the same;
      * phone comes close they look straight at you (founder's "follow the eyes", turned around).
      */
     fun drawMarbles(race: Race, t: Float, view: FloatArray, proj: FloatArray, eye: FloatArray, picked: Int = -1) {
@@ -314,37 +408,10 @@ class Stage {
                 Marble.Cls.WONKY -> { shade.draw(egg, m, view, proj, col, glow, spec = 0.08f); shade.draw(dots, m, view, proj, Pal.foam, Shade.NONE, spec = 0.05f) }
             }
             if (sg == Route.Seg.PARACHUTE) { Matrix.setIdentityM(m, 0); Matrix.translateM(m, 0, p[0], y, p[2]); Matrix.scaleM(m, 0, rad, rad, rad); for ((sol, c) in chute) shade.draw(sol, m, view, proj, c, Shade.NONE, 0.9f) }
-            drawEyes(i, mb, floatArrayOf(p[0], y, p[2]), rad, eye, view, proj, t)
         }
     }
 
-    private fun drawEyes(i: Int, mb: Marble, c: FloatArray, rad: Float, eye: FloatArray, view: FloatArray, proj: FloatArray, t: Float) {
-        // toward the camera, flattened to the horizontal a little so eyes sit on the "face"
-        var dx = eye[0] - c[0]; var dy = eye[1] - c[1]; var dz = eye[2] - c[2]
-        val dist = sqrt(dx * dx + dy * dy + dz * dz).coerceAtLeast(1e-4f)
-        dx /= dist; dy /= dist; dz /= dist
-        val side = Builder.norm(floatArrayOf(dz, 0f, -dx))
-        val close = dist < 0.6f
-        // wobbly pupils (googly), still and centred when you come close: they are looking at you
-        val wob = if (close) 0f else 0.22f
-        val big = if (mb.cls == Marble.Cls.WONKY) 1.3f else 1f
-        val squint = if (mb.cls == Marble.Cls.HEAVY) 0.6f else 1f
-        val blink = if (mb.cls == Marble.Cls.LIGHT && ((t * 1.7f + i) % 3f) < 0.12f) 0.15f else 1f
-        for ((k, sgn) in intArrayOf(-1, 1).withIndex()) {
-            val er = rad * 0.42f * (if (k == 1) big else 1f)
-            val ex = c[0] + dx * rad * 0.78f + side[0] * sgn * rad * 0.42f
-            val ey = c[1] + dy * rad * 0.78f + rad * 0.32f
-            val ez = c[2] + dz * rad * 0.78f + side[2] * sgn * rad * 0.42f
-            Matrix.setIdentityM(m, 0); Matrix.translateM(m, 0, ex, ey, ez); Matrix.scaleM(m, 0, er, er * squint * blink, er)
-            shade.draw(eyeWhite, m, view, proj, Pal.white, floatArrayOf(0.25f, 0.25f, 0.25f))
-            val jx = sin(t * 7.3f + i * 2.1f + k) * wob * er; val jy = cos(t * 6.1f + i + k * 1.7f) * wob * er
-            Matrix.setIdentityM(m, 0)
-            Matrix.translateM(m, 0, ex + dx * er * 0.62f + side[0] * jx, ey + dy * er * 0.62f + jy, ez + dz * er * 0.62f + side[2] * jx)
-            val pr = er * 0.5f
-            Matrix.scaleM(m, 0, pr, pr * squint * blink, pr)
-            shade.draw(pupil, m, view, proj, Pal.black, Shade.NONE)
-        }
-    }
+
 
     /** One ghost marble for the Test roll. */
     fun drawTestMarble(r: Route, s: Float, view: FloatArray, proj: FloatArray, eye: FloatArray, t: Float) {

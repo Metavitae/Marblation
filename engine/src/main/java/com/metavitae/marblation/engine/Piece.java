@@ -10,21 +10,23 @@ import java.util.List;
  * Pieces never stretch (founder); only the connectors between them do, and only in length.
  */
 public enum Piece {
-    START("Barrel Start", "Start", null),
-    MOTOR("Corkscrew Lift", "Motor", null),
-    PORTAL_IN("Cellar Hatch", "Portal", Marble.Cls.HEAVY),
-    PORTAL_OUT("Dumbwaiter Hatch", "Portal", Marble.Cls.HEAVY),
-    LAUNCHER("The Sneeze", "Launcher", Marble.Cls.LIGHT),
-    WATERFALL("Pitcher Falls", "Waterfall", Marble.Cls.HEAVY),
-    ORBIT("Lazy Susan", "Orbit", Marble.Cls.WONKY),
-    MAGIC("Beer Mugs", "Magic", Marble.Cls.HEAVY),
-    FINISH("Last Orders Bell", "Finish", null);
+    START("Barrel Start", "Start", null, "Barril de salida", "Salida"),
+    MOTOR("Corkscrew Lift", "Motor", null, "Elevador sacacorchos", "Motor"),
+    PORTAL_IN("Cellar Hatch", "Portal", Marble.Cls.HEAVY, "Escotilla del sótano", "Portal"),
+    PORTAL_OUT("Dumbwaiter Hatch", "Portal", Marble.Cls.HEAVY, "Montaplatos", "Portal"),
+    LAUNCHER("The Sneeze", "Launcher", Marble.Cls.LIGHT, "El Estornudo", "Lanzador"),
+    WATERFALL("Pitcher Falls", "Waterfall", Marble.Cls.HEAVY, "Cascada de la jarra", "Cascada"),
+    ORBIT("Lazy Susan", "Orbit", Marble.Cls.WONKY, "Mesa giratoria", "Órbita"),
+    MAGIC("Beer Mugs", "Magic", Marble.Cls.HEAVY, "Tarros de cerveza", "Magia"),
+    FINISH("Last Orders Bell", "Finish", null, "Campana de la última ronda", "Meta");
 
-    public final String title, family;
+    public final String title, family, titleEs, familyEs;
     /** The class that does best here (null = nobody). */
     public final Marble.Cls best;
 
-    Piece(String title, String family, Marble.Cls best) { this.title = title; this.family = family; this.best = best; }
+    Piece(String title, String family, Marble.Cls best, String titleEs, String familyEs) { this.title = title; this.family = family; this.best = best; this.titleEs = titleEs; this.familyEs = familyEs; }
+    public String title(boolean es) { return es ? titleEs : title; }
+    public String family(boolean es) { return es ? familyEs : family; }
 
     /** True for pieces that bring the pack back together (founder: the marbles keep getting closer at random times). */
     public boolean regroups() { return this == MOTOR || this == WATERFALL; }

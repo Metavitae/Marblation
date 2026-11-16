@@ -144,7 +144,7 @@ class BuildActivity : Activity(), GLSurfaceView.Renderer {
         removeBtn = nb("✕") { removeSelected() }.apply { textSize = 16f; setTextColor(Look.WARN) }
         cancelBtn = nb("↩") { cancelMove() }.apply { textSize = 16f }
         nudges.addView(keepBtn, lp(top = 24f)); nudges.addView(removeBtn, lp(top = 8f)); nudges.addView(cancelBtn, lp(top = 8f))
-        root.addView(nudges, FrameLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT, Gravity.END or Gravity.CENTER_VERTICAL).apply { marginEnd = m })
+        root.addView(nudges, FrameLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT, Gravity.END or Gravity.CENTER_VERTICAL).apply { marginEnd = m; bottomMargin = Look.dpi(this@BuildActivity, 150f) })
 
         // the bottom tray
         tray = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL; setPadding(m, m / 2, m, Look.dpi(context, 24f)); setBackgroundColor(0x00000000) }
@@ -155,7 +155,7 @@ class BuildActivity : Activity(), GLSurfaceView.Renderer {
         val order = listOf(Piece.START to 0xFF8A5A2B.toInt(), Piece.MOTOR to 0xFFB87333.toInt(), Piece.PORTAL_IN to 0xFF8A2BE2.toInt(), Piece.LAUNCHER to 0xFFFF4B2B.toInt(),
             Piece.WATERFALL to 0xFF20C7E0.toInt(), Piece.ORBIT to 0xFFF2C230.toInt(), Piece.MAGIC to 0xFFFF5FA2.toInt(), Piece.FINISH to 0xFFC0C6CC.toInt())
         for ((p, col) in order) {
-            val mb = MarbleButton(this, p.family, col, wonky = p == Piece.MAGIC)
+            val mb = MarbleButton(this, p.family(es), col, wonky = p == Piece.MAGIC)
             mb.setOnClickListener {
                 // the start line is always set first (founder)
                 if (!hasStart() && p != Piece.START && replacing < 0) { choose(Piece.START); say(if (es) "WALT  Primero la línea de salida: el barril." else "WALT  The start line goes first: the barrel."); music.tick() }
@@ -205,10 +205,10 @@ class BuildActivity : Activity(), GLSurfaceView.Renderer {
             Piece.PORTAL_OUT -> if (es) "Portal · ahora apunta a dónde sale" else "now point at where it comes out"
             Piece.MOTOR -> if (es) "sube a todas · vuelve a juntar al grupo" else "lifts them all · brings the pack together"
             Piece.WATERFALL -> if (es) "junta al grupo · mejor: Pesado" else "merges the pack · best: Heavy"
-            else -> "best: " + (p.best?.let { if (es) it.es else it.en } ?: "anyone")
+            else -> (if (es) "mejor: " else "best: ") + (p.best?.let { if (es) it.es else it.en } ?: (if (es) "cualquiera" else "anyone"))
         }
         picked.text = (if (moving) (if (es) "Moviendo la ${replacing + 1} › apunta a su nuevo lugar y toca Set it" else "Moving ${replacing + 1} › point at its new place, tap Set it") + " · ✓ keep · ✕ remove · ↩ cancel"
-            else "${p.family} › " + p.title + " · " + tip) + sizeNote()
+            else "${p.family(es)} › " + p.title(es) + " · " + tip) + sizeNote()
     }
 
     private fun sizeNote() = if (kotlin.math.abs(scaleNudge - 1f) > 0.04f) "  ·  size ×%.1f".format(scaleNudge) else ""
@@ -390,7 +390,7 @@ class BuildActivity : Activity(), GLSurfaceView.Renderer {
                 stage.drawPiece(sp.placed, view, proj, warn = blink)
                 sp.wall?.let { wl -> stage.drawBracket(wl, sp.placed, view, proj) }
             }
-            if (r != null) { stage.drawConnectors(view, proj, preview = mode == Mode.BUILD || mode == Mode.TEST); stage.drawFloaters(view, proj, now / 1000f) }
+            if (r != null) { stage.drawConnectors(view, proj, preview = mode == Mode.BUILD || mode == Mode.TEST); stage.drawFloaters(view, proj, now / 1000f); stage.drawSpectacle(view, proj, now / 1000f) }
             stage.gateUp = if (mode == Mode.RACE) ((now - raceT0) / 800f).coerceIn(0f, 1f) else if (mode == Mode.DONE) 1f else 0f
             if (mode == Mode.BUILD) aimPlaced?.let { stage.drawPiece(it, view, proj, ghost = true) }
             when (mode) {
