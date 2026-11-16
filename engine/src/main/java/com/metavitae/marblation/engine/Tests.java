@@ -116,6 +116,11 @@ public class Tests {
         }
         check("weight-class races: ten of one class, all finish", classes, cd.toString().trim());
 
+        // themes: each has its own ten names, and the same race rules (the same seed gives the same result)
+        Marble[] pubF = Marble.field(9, Marble.Kind.MIXED, Theme.PUB), neonF = Marble.field(9, Marble.Kind.MIXED, Theme.NEON);
+        boolean sameCls = true; for (int k = 0; k < 10; k++) sameCls &= pubF[k].cls == neonF[k].cls;
+        check("the neon theme has its own ten names and the same race rules", sameCls && neonF[0].nameEn.equals("Pause") && neonF[0].nameEs.equals("Pausa") && java.util.Arrays.equals(new Race(new Route(bar(9)), pubF, 9).order, new Race(new Route(bar(9)), neonF, 9).order), "");
+
         // 3. classes: at least 2 of each, every night
         boolean split = true;
         for (long sd = 0; sd < 300; sd++) { int[] n = new int[3]; for (Marble m : Marble.field(sd)) n[m.cls.ordinal()]++; split &= n[0] >= 2 && n[1] >= 2 && n[2] >= 2; }

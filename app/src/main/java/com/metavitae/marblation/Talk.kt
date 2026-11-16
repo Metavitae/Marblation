@@ -16,12 +16,12 @@ import kotlin.random.Random
  * The three commentators, spoken by the phone's own voices (free, offline). One voice at a time; big moments jump
  * the queue and drop the chatter; nothing says who will win before it happens (the race is shown as it plays).
  */
-class Talk(ctx: Context, private val es: Boolean, private val spicy: Boolean) : TextToSpeech.OnInitListener {
+class Talk(ctx: Context, private val es: Boolean, private val spicy: Boolean, theme: com.metavitae.marblation.engine.Theme = com.metavitae.marblation.engine.Theme.PUB) : TextToSpeech.OnInitListener {
     private val tts = TextToSpeech(ctx.applicationContext, this)
     @Volatile var ready = false
     private val voice = HashMap<Lines.Who, Voice?>()
-    private val bank = Lines.bank(es, spicy)
-    private val mis = Lines.misread(es, spicy)
+    private val bank = Lines.bank(es, spicy, theme)
+    private val mis = Lines.misread(es, spicy, theme)
     private val ui = Handler(Looper.getMainLooper())
     private class Q(val who: Lines.Who, val text: String, val urgent: Boolean, val at: Long)
     private val queue = ArrayList<Q>()
@@ -125,7 +125,7 @@ class Talk(ctx: Context, private val es: Boolean, private val spicy: Boolean) : 
                 Race.Ev.CLIMB -> if (e.c <= 4) say(Lines.Who.MAC, fill(bank.climb, places, mapOf("name" to nm(e.a), "from" to place(e.b), "to" to place(e.c))))
                 Race.Ev.PORTAL_IN -> if (rank in 0..1) seq(bank.portal, true)
                 Race.Ev.LAUNCH -> if (rank in 0..2) {
-                    say(Lines.Who.CHUY, bank.sneeze, true)
+                    if (bank.sneeze.isNotEmpty()) say(Lines.Who.CHUY, bank.sneeze, true)
                     if (r.marbles[e.a].cls == Marble.Cls.LIGHT) seq(bank.gap, false) else say(Lines.Who.CHUY, bank.gap[0].text)
                 }
                 Race.Ev.SPLASH -> if (r.marbles[e.a].cls == Marble.Cls.HEAVY) seq(bank.heavyFalls, true) else say(Lines.Who.MAC, bank.falls, true)
@@ -134,14 +134,14 @@ class Talk(ctx: Context, private val es: Boolean, private val spicy: Boolean) : 
                 Race.Ev.LAST_COMEBACK -> seq(bank.comeback, true)
                 Race.Ev.WONKY_LINE -> seq(bank.wonky, false)
                 Race.Ev.MUGS -> seq(bank.mugs, true)
-                Race.Ev.LAP -> if (e.b == e.c) { say(Lines.Who.WALT, if (es) "¡Última vuelta!" else "Last lap!", true); say(Lines.Who.CHUY, bank.lastOrders.last().text); onRitual?.invoke("last") }
+                Race.Ev.LAP -> if (e.b == e.c) { say(Lines.Who.WALT, if (es) "¡Última vuelta!" else "Last lap!", true); bank.lastOrders.lastOrNull()?.let { say(it.who, it.text) }; onRitual?.invoke("last") }
                     else say(Lines.Who.WALT, if (es) "¡Vuelta ${e.b} de ${e.c}! ${nm(e.a)} va al frente." else "Lap ${e.b} of ${e.c}! ${nm(e.a)} leads.", true)
                 Race.Ev.LAST_STRETCH -> if (!(r.route.loop && r.route.laps > 1)) { seq(bank.lastOrders, true); onRitual?.invoke("last") }
                 Race.Ev.PHOTO_FINISH -> say(Lines.Who.MAC, fill(bank.photo, places, mapOf("a" to nm(e.a), "b" to nm(e.b))), urgent = true)
                 Race.Ev.FINISH -> finishLines(r)
                 Race.Ev.QUIET -> {
-                    var k = Random.nextInt(bank.bicker.size); if (k == lastBicker) k = (k + 1) % bank.bicker.size; lastBicker = k
-                    seq(bank.bicker[k], false)
+                    if (bank.bicker.isNotEmpty()) { var k = Random.nextInt(bank.bicker.size); if (k == lastBicker) k = (k + 1) % bank.bicker.size; lastBicker = k
+                    seq(bank.bicker[k], false) }
                     if (Random.nextFloat() < 0.4f) say(Lines.Who.MAC, fill(bank.last, places))
                 }
                 else -> {}

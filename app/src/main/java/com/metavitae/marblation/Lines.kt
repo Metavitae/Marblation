@@ -24,7 +24,7 @@ object Lines {
         "¿La del estribo? ¡Esa ya es la novena, güey!", "¿Quién estornudó? ¡Salud, cabrones!", "¡Ahí está el cabrón que me debe dinero!", "¡Yo también te quiero, pinche canica!",
         "¿Qué hora es? ¡No mames, ya cerramos!", "¿La cuenta? ¡Ni madres, si apenas voy empezando!")
 
-    class Bank(
+    data class Bank(
         val opening: String, val toast: Array<L>, val shell: Array<L>, val shellClose: String,
         val lead: String, val climb: String, val runaway: String, val pack: String, val last: String, val photo: String,
         val finish: String, val winLight: String, val winHeavy: String, val winWonky: String,
@@ -155,6 +155,20 @@ object Lines {
         fanUp = "Ojo con {fan}. Alguien aquí le apostó el corazón a esa pinche canica.",
         sneeze = "¡Salud, cochino!")
 
-    fun bank(es: Boolean, spicy: Boolean) = if (es) (if (spicy) ES_SPICY else ES) else (if (spicy) EN_SPICY else EN)
-    fun misread(es: Boolean, spicy: Boolean) = if (es) (if (spicy) misreadEsSpicy else misreadEs) else (if (spicy) misreadEnSpicy else misreadEn)
+    /** Neon era: Chuy's misreadings (English: Draft 3; Spanish: the Spanish-First Set, both by the project's Chat). */
+    val neonMisEn = arrayOf("Pausing!", "Play it again!", "Go back! I missed it!", "Who's ejecting?!", "Is it recording? I'm not ready!", "Skip what? The race?", "Nobody touch the antenna!", "Who's tracking him? Is he in trouble?", "Who made me a mixtape? I'm touched.", "Again? We just did that!")
+    val neonMisEs = arrayOf("¡Pausando!", "¡Pásele, pásele!", "¡Rebobina, que no vi!", "¿A quién expulsan?", "¡Aquí traigo, aquí traigo!", "¡Esa maquinita se me tragó las monedas!", "¡Muévele a la antena, que se ve con rayas!", "¿Dónde dejé el control? ¡Siempre se pierde!", "¡Ya casi la agarro, ya casi!", "¿Cinta? ¡Se enredó! ¡Un lápiz, un lápiz!")
+
+    fun bank(es: Boolean, spicy: Boolean, theme: com.metavitae.marblation.engine.Theme = com.metavitae.marblation.engine.Theme.PUB): Bank {
+        val b = if (es) (if (spicy) ES_SPICY else ES) else (if (spicy) EN_SPICY else EN)
+        if (theme != com.metavitae.marblation.engine.Theme.NEON) return b
+        // the neon era's own rituals and moments; the Spanish keeps only what was written Spanish-first
+        return if (es) b.copy(toast = arrayOf(c("¡La ola!"), w("¡La ola!")), lastOrders = arrayOf(w("¡Última vuelta!")), mugs = arrayOf(), bicker = arrayOf(), sneeze = "")
+        else b.copy(toast = arrayOf(c("Make it a wave!"), w("Come on, the wave!")), lastOrders = arrayOf(w("Final round!"), c("Insert coin!")),
+            mugs = arrayOf(c("THEY'RE PIXELS! THE MARBLES TURNED INTO PIXELS!"), m("Instant photo. They'll develop back in a second.")), sneeze = "Bass drop!",
+            bicker = arrayOf(arrayOf(w("Who'd win at an arcade game in 1985?"), c("Me. I had a lucky coin.")), arrayOf(c("Can you rewind a cassette with a pencil?"), w("Only if you've got all night, Chuy.")), arrayOf(w("Who made the best mixtape?"), c("Me. Side B was all one song."))))
+    }
+    fun misread(es: Boolean, spicy: Boolean, theme: com.metavitae.marblation.engine.Theme = com.metavitae.marblation.engine.Theme.PUB) =
+        if (theme == com.metavitae.marblation.engine.Theme.NEON) (if (es) neonMisEs else neonMisEn)
+        else if (es) (if (spicy) misreadEsSpicy else misreadEs) else (if (spicy) misreadEnSpicy else misreadEn)
 }

@@ -17,12 +17,29 @@ import kotlin.math.sqrt
  */
 class Stage {
     val shade = Shade()
+    /** The theme being raced (founder): every theme has its own look, connectors and flying things. */
+    var theme = com.metavitae.marblation.engine.Theme.PUB; private set
+    /** The theme's colours for rails, floors, steps, falls, chutes, sparks and foam. */
+    private class Look3(val rail: FloatArray, val railGlow: FloatArray, val floor: FloatArray, val floorEm: FloatArray, val step: FloatArray, val water: FloatArray, val chute: FloatArray, val spark: FloatArray, val foam: FloatArray, val barrel: FloatArray)
+    private var L = pubLook()
+    private fun pubLook() = Look3(Pal.brass, Pal.brassGlow, GLASS, floatArrayOf(0.1f, 0.05f, 0.02f), Pal.darkWood, Pal.beer, Pal.pink, Pal.beer, Pal.foam, Pal.wood)
+    private fun neonLook() = Look3(CHROME, floatArrayOf(0f, 0.16f, 0.22f), NEON_GLASS, floatArrayOf(0.22f, 0.04f, 0.28f), INK, NEON_CYAN, NEON_PINK, NEON_PINK, NEON_CYAN, INK)
+    /** Glowing colours (neon tubes) and how strongly they glow. */
+    private val glowOf = HashMap<FloatArray, FloatArray>()
+    fun setTheme(t: com.metavitae.marblation.engine.Theme) {
+        theme = t
+        L = if (t == com.metavitae.marblation.engine.Theme.NEON) neonLook() else pubLook()
+        for (p in Piece.values()) pieceMesh[p] = buildPiece(p)
+        builtFor = null
+    }
     private val pieceMesh = HashMap<Piece, List<Pair<Solid, FloatArray>>>()
     private lateinit var ball: Solid; private lateinit var egg: Solid
     private lateinit var bubbles: Solid; private lateinit var band: Solid; private lateinit var bandStripe: Solid; private lateinit var dots: Solid
     private lateinit var mug: List<Pair<Solid, FloatArray>>
     private lateinit var chute: List<Pair<Solid, FloatArray>>
     private lateinit var rod: Solid
+    private lateinit var cube: Solid; private lateinit var glowStick: Solid
+    private lateinit var cassette: List<Pair<Solid, FloatArray>>; private lateinit var floppy: List<Pair<Solid, FloatArray>>
     private lateinit var gateBar: Solid; private lateinit var startLine: Solid; private lateinit var startDark: Solid
     private lateinit var cork: Solid; private lateinit var dart: List<Pair<Solid, FloatArray>>
     /** The floating things around a route (founder: flying, floating things in each theme, random movements). */
@@ -34,6 +51,8 @@ class Stage {
         var hx = x; var hy = y; var hz = z; var nextMove = 0f; var ceiling = false
     }
     private var homes: List<FloatArray> = emptyList()
+    /** The whole place the floaters may roam: x0, x1, z0, z1, lowest, highest. */
+    private var placeBox = floatArrayOf(0f, 0f, 0f, 0f, 0f, 0f)
     /** The room's ceiling height, if known (Google AR's downward-facing plane, else a guess); the top layer drifts there. */
     var ceilingY = Float.NaN
     private val wander = java.util.Random()
@@ -50,7 +69,9 @@ class Stage {
 
     fun init(withCamera: Boolean = false) {
         shade.init(withCamera)
-        shade.metals = setOf(Pal.brass); shade.glasses = setOf(GLASS, Pal.water); shade.woods = setOf(Pal.wood, Pal.darkWood)
+
+        shade.metals = setOf(Pal.brass, CHROME); shade.glasses = setOf(GLASS, Pal.water, NEON_GLASS); shade.woods = setOf(Pal.wood, Pal.darkWood)
+        for (c in listOf(NEON_PINK, NEON_CYAN, NEON_ORANGE, NEON_GREEN)) glowOf[c] = floatArrayOf(c[0] * 0.9f, c[1] * 0.9f, c[2] * 0.9f)
         for (p in Piece.values()) pieceMesh[p] = buildPiece(p)
         ball = Builder().apply { ball(1f) }.build()
         // the marbles' look (founder's pick, Nov 16): the class sets the material, the theme sets the paint
@@ -60,6 +81,11 @@ class Stage {
         dots = Builder().apply { val g = (1f + sqrt(5f)) / 2f; for (k in 0 until 9) { val y = 1f - 2f * (k + 0.5f) / 9f; val rr = sqrt(1f - y * y); val a = 2f * PI.toFloat() * k / g; ball(0.17f, rr * cos(a) * 0.97f, y * 1.32f * 0.97f, rr * sin(a) * 0.97f, 0.6f) } }.build()
         egg = Builder().apply { ball(1f, sy = 1.32f) }.build()
         rod = Builder().apply { rod(floatArrayOf(0f, 0f, 0f), floatArrayOf(0f, 1f, 0f), 1f, 6) }.build()
+        cube = Builder().apply { box(0f, 0f, 0f, 1.6f, 1.6f, 1.6f) }.build()
+        cassette = listOf(Builder().apply { box(0f, 0f, 0f, 1.6f, 1f, 0.25f) }.build() to INK, Builder().apply { box(0f, 0.12f, 0.13f, 1.3f, 0.5f, 0.02f) }.build() to Pal.white,
+            Builder().apply { tube(0.16f, 0.16f, -0.14f, 0.14f, 10, cx = -0.38f); tube(0.16f, 0.16f, -0.14f, 0.14f, 10, cx = 0.38f) }.build() to NEON_PINK)
+        floppy = listOf(Builder().apply { box(0f, 0f, 0f, 1.4f, 0.06f, 1.4f) }.build() to floatArrayOf(0.15f, 0.35f, 0.85f), Builder().apply { box(0f, 0.04f, -0.45f, 0.7f, 0.02f, 0.4f) }.build() to CHROME)
+        glowStick = Builder().apply { tube(0.12f, 0.12f, -1.1f, 1.1f, 10) }.build()
         // the pub's start line: a chequered line at the barrel's mouth and a brass gate that lifts when the race starts
         val sh = Route.START_W / 2
         gateBar = Builder().apply { rod(floatArrayOf(-sh - 0.02f, 0f, 0f), floatArrayOf(sh + 0.02f, 0f, 0f), 0.009f, 8); ball(0.016f, -sh - 0.02f, 0f, 0f); ball(0.016f, sh + 0.02f, 0f, 0f) }.build()
@@ -85,7 +111,71 @@ class Stage {
     }
 
     // ---------- pieces: the pub's artifacts, each in its own frame (x right, y up, z forward), metres ----------
-    private fun buildPiece(p: Piece): List<Pair<Solid, FloatArray>> {
+    private fun buildPiece(p: Piece): List<Pair<Solid, FloatArray>> = if (theme == com.metavitae.marblation.engine.Theme.NEON) buildNeon(p) else buildPub(p)
+
+    /**
+     * The neon era (catalogue + crazy round): chrome that mirrors the room, magenta and cyan glass, glowing tubes.
+     * Player 1 start grid, Lava Lamp Lift, Coin Slot to the Player 2 screen, Bass Drop speaker, Liquid Light Falls,
+     * Disco Ball orbit, Instant Photo (the marbles turn into pixels), High Score gate.
+     */
+    private fun buildNeon(p: Piece): List<Pair<Solid, FloatArray>> {
+        val chrome = Builder(); val ink = Builder(); val glass = Builder(); val pink = Builder(); val cyan = Builder(); val orange = Builder(); val white = Builder()
+        val path = p.path(); val n = path.size
+        val px = FloatArray(n) { path[it][0] }; val py = FloatArray(n) { path[it][1] }; val pz = FloatArray(n) { path[it][2] }
+        val cw = (if (p == Piece.START) Route.START_W else Route.WIDTH) / 2
+        if (p != Piece.PORTAL_IN && p != Piece.PORTAL_OUT) chrome.rails(px, py, pz, 0, n - 1, cw, 0.006f, -0.005f)
+        glass.ribbon(px, py, pz, 0, n - 1, cw, -0.03f)
+        // a glowing tube under every channel's edges
+        cyan.rails(px, py, pz, 0, n - 1, cw + 0.01f, 0.003f, -0.035f)
+        when (p) {
+            Piece.START -> { ink.box(0f, 0.04f, 0.04f, Route.START_W + 0.06f, 0.02f, 0.36f); for (k in 0..10) { val x = -cw + Route.START_W * k / 10f; pink.rod(floatArrayOf(x, 0.052f, -0.13f), floatArrayOf(x, 0.052f, 0.2f), 0.003f, 4) }; cyan.box(0f, 0.052f, 0.215f, Route.START_W + 0.06f, 0.004f, 0.01f) }
+            Piece.MOTOR -> {
+                // a giant lava lamp: chrome base and cap, tinted glass, glowing wax blobs inside
+                chrome.tube(0.11f, 0.17f, 0f, 0.08f, 20); chrome.tube(0.17f, 0.09f, 0.62f, 0.72f, 20)
+                glass.tube(0.17f, 0.17f, 0.08f, 0.62f, 24, caps = false)
+                for ((k, h) in floatArrayOf(0.18f, 0.33f, 0.47f, 0.55f).withIndex()) orange.ball(0.035f + 0.012f * (k % 2), cx = 0.05f * cos(k * 2.1f), cy = h, cz = 0.05f * sin(k * 2.1f), sy = 1.4f)
+                chrome.tube(0.015f, 0.015f, 0f, 0.62f, 8)
+            }
+            Piece.PORTAL_IN -> { chrome.box(0f, 0.09f, 0.05f, 0.26f, 0.18f, 0.1f); ink.box(0f, 0.13f, 0.101f, 0.03f, 0.08f, 0.004f); orange.box(0f, 0.05f, 0.102f, 0.2f, 0.025f, 0.004f) }
+            Piece.PORTAL_OUT -> { ink.box(0f, 0.26f, -0.07f, 0.3f, 0.24f, 0.12f); cyan.box(0f, 0.27f, -0.008f, 0.24f, 0.17f, 0.004f); chrome.box(0f, 0.12f, -0.07f, 0.12f, 0.04f, 0.1f); glass.ribbon(px, py, pz, 0, n - 1, cw, -0.01f) }
+            Piece.LAUNCHER -> {
+                // Bass Drop: a big black speaker box with a chrome cone and a glowing edge
+                ink.box(0f, 0.18f, -0.08f, 0.3f, 0.34f, 0.12f)
+                chrome.tube(0.11f, 0.04f, 0f, 0.05f, 22, cz = 0f, caps = false)
+                ink.ball(0.04f, cy = 0.2f, cz = -0.01f, sy = 0.5f)
+                pink.box(0f, 0.355f, -0.02f, 0.3f, 0.01f, 0.01f); pink.box(0f, 0.005f, -0.02f, 0.3f, 0.01f, 0.01f)
+            }
+            Piece.WATERFALL -> { chrome.rod(floatArrayOf(0f, 0f, -0.2f), floatArrayOf(0f, 0.45f, -0.2f), 0.012f); cyan.rod(floatArrayOf(-0.12f, 0.46f, -0.2f), floatArrayOf(0.12f, 0.46f, -0.2f), 0.012f); pink.rod(floatArrayOf(-0.12f, 0.5f, -0.2f), floatArrayOf(0.12f, 0.5f, -0.2f), 0.008f); glass.tube(0.13f, 0.13f, 0f, 0.035f, 18, cz = 0.1f) }
+            Piece.ORBIT -> {
+                // the disco ball over an inclined spiral
+                chrome.tube(0.02f, 0.02f, 0f, 0.55f, 8); chrome.ball(0.09f, cy = 0.6f)
+                ink.tube(0.09f, 0.09f, 0f, 0.025f, 14)
+                var kk = 0; while (kk < n) { val q = path[kk]; (if (kk % 12 == 0) pink else cyan).ball(0.01f, cx = q[0] * 1.45f, cy = q[1] + 0.01f, cz = q[2] * 1.45f); kk += 6 }
+            }
+            Piece.MAGIC -> {
+                // Instant Photo: a big instant camera; its flash turns the marbles into pixels
+                white.box(0f, 0.36f, -0.05f, 0.3f, 0.18f, 0.14f); ink.tube(0.05f, 0.05f, 0f, 0.02f, 18, cz = 0f)
+                for (sgn in floatArrayOf(-1f, 1f)) chrome.rod(floatArrayOf(sgn * 0.16f, 0f, 0f), floatArrayOf(sgn * 0.16f, 0.3f, 0f), 0.008f)
+                cyan.box(0.1f, 0.42f, 0.025f, 0.05f, 0.03f, 0.004f); pink.box(-0.08f, 0.36f, 0.025f, 0.08f, 0.01f, 0.004f)
+            }
+            Piece.FINISH -> {
+                for (x in floatArrayOf(-0.13f, 0.13f)) chrome.rod(floatArrayOf(x, 0f, 0f), floatArrayOf(x, 0.42f, 0f), 0.01f, 8)
+                pink.box(0f, 0.42f, 0f, 0.3f, 0.05f, 0.03f); cyan.box(0f, 0.36f, 0f, 0.26f, 0.012f, 0.02f)
+                ink.box(0f, 0.01f, 0.02f, 0.3f, 0.02f, 0.56f)
+            }
+        }
+        val out = ArrayList<Pair<Solid, FloatArray>>()
+        if (!ink.empty) out += ink.build() to INK
+        if (!chrome.empty) out += chrome.build() to CHROME
+        if (!white.empty) out += white.build() to Pal.white
+        if (!pink.empty) out += pink.build() to NEON_PINK
+        if (!cyan.empty) out += cyan.build() to NEON_CYAN
+        if (!orange.empty) out += orange.build() to NEON_ORANGE
+        if (!glass.empty) out += glass.build() to NEON_GLASS
+        return out
+    }
+
+    private fun buildPub(p: Piece): List<Pair<Solid, FloatArray>> {
         val brass = Builder(); val wood = Builder(); val dark = Builder(); val glass = Builder(); val special = Builder()
         var specialC = Pal.beer
         val path = p.path()
@@ -229,20 +319,22 @@ class Stage {
         var x0 = 1e9f; var x1 = -1e9f; var z0 = 1e9f; var z1 = -1e9f; var y1 = -1e9f
         for (i in r.px.indices) { x0 = minOf(x0, r.px[i]); x1 = maxOf(x1, r.px[i]); z0 = minOf(z0, r.pz[i]); z1 = maxOf(z1, r.pz[i]); y1 = maxOf(y1, r.py[i]) }
         val cy = if (ceilingY.isNaN()) y1 + 1.2f else ceilingY - 0.3f
+        var yLow = 1e9f; for (v in r.py) yLow = minOf(yLow, v)
+        placeBox = floatArrayOf(x0 - 1.5f, x1 + 1.5f, z0 - 1.5f, z1 + 1.5f, yLow + 0.1f, cy)
         val area = (x1 - x0 + 2f) * (z1 - z0 + 2f)
         val top = (0 until (area * 1.2f).toInt().coerceIn(16, 60)).map { Floater(rnd.nextInt(5), x0 - 1f + rnd.nextFloat() * (x1 - x0 + 2f), cy - rnd.nextFloat() * 0.35f, z0 - 1f + rnd.nextFloat() * (z1 - z0 + 2f), (1.0f + rnd.nextFloat() * 1.2f) * r.size, rnd.nextFloat() * 100f).also { it.ceiling = true } }
         floaters = floaters + top
         lastFloat = -1f
         conn = listOfNotNull(
-            if (!floor.empty) Triple(floor.build(), GLASS, 0.32f) else null,
-            if (!steps.empty) Triple(steps.build(), Pal.darkWood, 1f) else null,
-            if (!rails.empty) Triple(rails.build(), Pal.brass, 1f) else null,
-            if (!water.empty) Triple(water.build(), Pal.beer, 0.55f) else null,
-            if (!chutes.empty) Triple(chutes.build(), Pal.pink, 0.8f) else null,
-            if (!sparks.empty) Triple(sparks.build(), Pal.beer, 1f) else null,
-            if (!barrels.empty) Triple(barrels.build(), Pal.wood, 1f) else null,
-            if (!barrelBands.empty) Triple(barrelBands.build(), Pal.brass, 1f) else null,
-            if (!froth.empty) Triple(froth.build(), Pal.foam, 0.9f) else null)
+            if (!floor.empty) Triple(floor.build(), L.floor, 0.32f) else null,
+            if (!steps.empty) Triple(steps.build(), L.step, 1f) else null,
+            if (!rails.empty) Triple(rails.build(), L.rail, 1f) else null,
+            if (!water.empty) Triple(water.build(), L.water, 0.55f) else null,
+            if (!chutes.empty) Triple(chutes.build(), L.chute, 0.8f) else null,
+            if (!sparks.empty) Triple(sparks.build(), L.spark, 1f) else null,
+            if (!barrels.empty) Triple(barrels.build(), L.barrel, 1f) else null,
+            if (!barrelBands.empty) Triple(barrelBands.build(), L.rail, 1f) else null,
+            if (!froth.empty) Triple(froth.build(), L.foam, 0.9f) else null)
     }
 
     private fun place(p: Route.Placed): FloatArray {
@@ -261,8 +353,8 @@ class Stage {
             when {
                 ghost -> shade.draw(s, mm, view, proj, Pal.ghost, Pal.ghost, 0.35f)
                 warn > 0f -> shade.draw(s, mm, view, proj, c, floatArrayOf(Pal.warn[0] * warn, Pal.warn[1] * warn, Pal.warn[2] * warn), alpha)
-                c === GLASS -> shade.draw(s, mm, view, proj, c, floatArrayOf(0.1f, 0.05f, 0.02f), 0.35f * alpha)
-                else -> shade.draw(s, mm, view, proj, c, if (c === Pal.brass) Pal.brassGlow else Shade.NONE, alpha)
+                c === GLASS || c === NEON_GLASS -> shade.draw(s, mm, view, proj, c, if (c === NEON_GLASS) L.floorEm else floatArrayOf(0.1f, 0.05f, 0.02f), 0.35f * alpha)
+                else -> shade.draw(s, mm, view, proj, c, glowOf[c] ?: if (c === Pal.brass) Pal.brassGlow else Shade.NONE, alpha)
             }
         }
     }
@@ -292,6 +384,9 @@ class Stage {
             if (t > f.nextMove) {
                 f.nextMove = t + 4f + wander.nextFloat() * 9f
                 if (f.ceiling) { f.hx = f.x + (wander.nextFloat() - 0.5f) * 3f; f.hz = f.z + (wander.nextFloat() - 0.5f) * 3f; f.hy = f.y }
+                // founder: "across the place, not following the extensions only": half the time it crosses the open room
+                // to any spot in the place, the other half to some piece or connector, wherever it is
+                else if (wander.nextBoolean() && placeBox[1] > placeBox[0]) { f.hx = placeBox[0] + wander.nextFloat() * (placeBox[1] - placeBox[0]); f.hz = placeBox[2] + wander.nextFloat() * (placeBox[3] - placeBox[2]); f.hy = placeBox[4] + wander.nextFloat() * (placeBox[5] - placeBox[4]) }
                 else if (homes.isNotEmpty()) { val h = homes[wander.nextInt(homes.size)]; f.hx = h[0] + (wander.nextFloat() - 0.5f) * 0.8f; f.hy = h[1] + 0.3f + wander.nextFloat() * 0.6f; f.hz = h[2] + (wander.nextFloat() - 0.5f) * 0.8f }
             }
             // a random wander: a little random push each frame, a soft pull toward where it's going, some drag; random turns
@@ -306,6 +401,13 @@ class Stage {
             Matrix.rotateM(m, 0, f.spin, f.rx, f.ry + 0.2f, f.rz)
             val sz = 0.06f * f.size
             Matrix.scaleM(m, 0, sz, sz, sz)
+            if (theme == com.metavitae.marblation.engine.Theme.NEON) { when (f.kind) {
+                0 -> shade.draw(ball, m, view, proj, NEON_CYAN, glowOf[NEON_CYAN]!!, 0.6f, spec = 1.2f)
+                1 -> for ((sol, c) in cassette) shade.draw(sol, m, view, proj, c, glowOf[c] ?: Shade.NONE)
+                2 -> for ((sol, c) in floppy) shade.draw(sol, m, view, proj, c, Shade.NONE)
+                3 -> { val gc = if (k.toInt() % 2 == 0) NEON_GREEN else NEON_PINK; shade.draw(glowStick, m, view, proj, gc, glowOf[gc]!!) }
+                else -> { for ((sol, c) in cassette) shade.draw(sol, m, view, proj, c, glowOf[c] ?: Shade.NONE); val flap = 35f * sin((t + k) * 14f); for (sgn in intArrayOf(-1, 1)) { System.arraycopy(m, 0, wm, 0, 16); Matrix.translateM(wm, 0, 0f, 0.4f, 0f); if (sgn < 0) Matrix.scaleM(wm, 0, -1f, 1f, 1f); Matrix.rotateM(wm, 0, flap, 0f, 0f, 1f); shade.draw(wing, wm, view, proj, NEON_CYAN, glowOf[NEON_CYAN]!!, 0.85f) } }
+            }; continue }
             when (f.kind) {
                 0 -> shade.draw(ball, m, view, proj, Pal.foam, floatArrayOf(0.15f, 0.15f, 0.15f), 0.35f, spec = 1.2f)
                 1 -> shade.draw(cork, m, view, proj, floatArrayOf(0.72f, 0.52f, 0.32f), Shade.NONE, spec = 0.1f)
@@ -364,7 +466,16 @@ class Stage {
             fun at(f: Float): FloatArray { val q = r.ps[a] + len * (((f % 1f) + 1f) % 1f); return r.at(q, 0f) }
             val sz = r.size
             when (sg) {
-                Route.Seg.RAIL -> {
+                Route.Seg.RAIL -> if (theme == com.metavitae.marblation.engine.Theme.NEON) {
+                    // light trails: glowing bars over the rail that race along with the bunch and pulse with it
+                    val cnt = (len / (0.1f * sz)).toInt().coerceIn(2, 80)
+                    for (k in 0 until cnt) {
+                        val f0 = k / cnt.toFloat(); val p = at(f0); val wave = 0.5f + 0.5f * sin(ph * 10f - f0 * 18f)
+                        val g = (0.12f + 0.88f * on * wave); val c = if (k % 3 == 0) NEON_PINK else NEON_CYAN
+                        Matrix.setIdentityM(m, 0); Matrix.translateM(m, 0, p[0], p[1] + 0.2f * sz, p[2]); Matrix.scaleM(m, 0, 0.012f * sz, 0.004f * sz + 0.01f * sz * g, 0.012f * sz)
+                        shade.draw(cube, m, view, proj, c, floatArrayOf(c[0] * g, c[1] * g, c[2] * g), 0.4f + 0.6f * g)
+                    }
+                } else {
                     val cnt = (len / (0.14f * sz)).toInt().coerceIn(2, 60)
                     for (k in 0 until cnt) {
                         val p = at(k / cnt.toFloat()); val ix = r.index(r.ps[a] + len * k / cnt); val sd = Builder.side(r.px, r.pz, ix); val hw = r.wd[ix] / 2
@@ -489,7 +600,7 @@ class Stage {
     fun drawConnectors(view: FloatArray, proj: FloatArray, preview: Boolean) {
         blend(true)
         Matrix.setIdentityM(m, 0)
-        for ((s, c, a) in conn) shade.draw(s, m, view, proj, c, if (c === Pal.brass) Pal.brassGlow else Shade.NONE, if (preview) a * 0.55f else a)
+        for ((s, c, a) in conn) shade.draw(s, m, view, proj, c, glowOf[c] ?: if (c === L.floor) L.floorEm else if (c === Pal.brass) Pal.brassGlow else Shade.NONE, if (preview) a * 0.55f else a)
     }
 
     /**
@@ -516,7 +627,8 @@ class Stage {
             Matrix.setIdentityM(m, 0); Matrix.translateM(m, 0, p[0], y, p[2])
             if (asMug) {
                 Matrix.scaleM(m, 0, rad, rad, rad)
-                for ((sol, c) in mug) shade.draw(sol, m, view, proj, c, Shade.NONE)
+                if (theme == com.metavitae.marblation.engine.Theme.NEON) { Matrix.rotateM(m, 0, t * 90f + i * 30f, 0.3f, 1f, 0.2f); shade.draw(cube, m, view, proj, col, floatArrayOf(col[0] * 0.6f, col[1] * 0.6f, col[2] * 0.6f), spec = 0.2f) }
+                else for ((sol, c) in mug) shade.draw(sol, m, view, proj, c, Shade.NONE)
                 continue
             }
             // rolling for real: turn about the sideways axis by the distance travelled
@@ -529,7 +641,7 @@ class Stage {
                 // Light: clear glass tinted like the pub's stained glass, little air bubbles inside
                 Marble.Cls.LIGHT -> { shade.draw(bubbles, m, view, proj, Pal.white, floatArrayOf(0.2f, 0.2f, 0.2f), 0.7f); shade.draw(ball, m, view, proj, col, glow, 0.7f, spec = 1.4f, mat = Shade.GLASS) }
                 // Heavy: a brass ball bearing with a painted beer-label band in its colour
-                Marble.Cls.HEAVY -> { shade.draw(ball, m, view, proj, Pal.brass, Shade.NONE, spec = 1.3f, mat = Shade.METAL); shade.draw(band, m, view, proj, col, glow, spec = 0.3f); shade.draw(bandStripe, m, view, proj, Pal.foam, Shade.NONE, spec = 0.2f) }
+                Marble.Cls.HEAVY -> { shade.draw(ball, m, view, proj, L.rail, Shade.NONE, spec = 1.3f, mat = Shade.METAL); shade.draw(band, m, view, proj, col, glow, spec = 0.3f); shade.draw(bandStripe, m, view, proj, Pal.foam, Shade.NONE, spec = 0.2f) }
                 // Wonkies Funkies: a painted clay egg, matte, with polka dots
                 Marble.Cls.WONKY -> { shade.draw(egg, m, view, proj, col, glow, spec = 0.08f); shade.draw(dots, m, view, proj, Pal.foam, Shade.NONE, spec = 0.05f) }
             }
@@ -558,6 +670,14 @@ class Stage {
     companion object {
         /** Painted crystal for the see-through floors (pub: amber stained glass). */
         val GLASS = floatArrayOf(0.95f, 0.75f, 0.45f)
+        // the neon era
+        val CHROME = floatArrayOf(0.86f, 0.89f, 0.94f)
+        val NEON_GLASS = floatArrayOf(0.85f, 0.35f, 0.95f)
+        val NEON_PINK = floatArrayOf(1f, 0.2f, 0.65f)
+        val NEON_CYAN = floatArrayOf(0.2f, 0.95f, 1f)
+        val NEON_ORANGE = floatArrayOf(1f, 0.55f, 0.1f)
+        val NEON_GREEN = floatArrayOf(0.4f, 1f, 0.3f)
+        val INK = floatArrayOf(0.05f, 0.05f, 0.07f)
         val PORT_IN = floatArrayOf(0.25f, 0.95f, 0.45f)
     }
 }

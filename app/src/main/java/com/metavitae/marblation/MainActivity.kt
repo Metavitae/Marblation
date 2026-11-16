@@ -26,7 +26,7 @@ class MainActivity : Activity() {
         val col = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL; setPadding(m + m / 2, Look.dpi(context, 64f), m + m / 2, m * 2) }
         col.addView(Look.text(this, "KITHE PRESENTS", 12f, false, 0xB3FFFFFF.toInt()).apply { letterSpacing = 0.2f })
         col.addView(Look.text(this, "Marblation", 40f, true, Look.CHROME), lpw(8f))
-        col.addView(Look.text(this, if (es) "Diez canicas, tu bar es la pista. Tema: la cantina inglesa." else "Ten marbles. Your bar is the track. Theme: the old British pub.", 15f, false, 0xD9FFFFFF.toInt()), lpw(8f))
+        col.addView(Look.text(this, if (es) "Diez canicas, tu bar es la pista. Tema: " + Prefs.theme(this).es + "." else "Ten marbles. Your bar is the track. Theme: " + Prefs.theme(this).en + ".", 15f, false, 0xD9FFFFFF.toInt()), lpw(8f))
 
         val ar = arOk()
         col.addView(Look.button(this, if (es) "Construir la pista" else "Build the track", main = ar) { if (ar) startActivity(Intent(this, BuildActivity::class.java)) }.apply { alpha = if (ar) 1f else 0.5f }, lpw(40f))
@@ -39,7 +39,9 @@ class MainActivity : Activity() {
                 startActivity(Intent(this, BuildActivity::class.java).putExtra("venue", saved[i].venue).putExtra("track", saved[i].name)) }.show()
         }, lpw(12f))
 
-        col.addView(Look.text(this, if (es) "Comentarios" else "Commentary", 13f, true, 0xB3FFFFFF.toInt()), lpw(32f))
+        col.addView(Look.text(this, if (es) "Tema" else "Theme", 13f, true, 0xB3FFFFFF.toInt()), lpw(32f))
+        col.addView(Look.row(this, 12f, *com.metavitae.marblation.engine.Theme.values().map { th -> toggle(th.title(es), Prefs.theme(this) == th) { Prefs.setTheme(this, th); render() } }.toTypedArray()), lpw(8f))
+        col.addView(Look.text(this, if (es) "Comentarios" else "Commentary", 13f, true, 0xB3FFFFFF.toInt()), lpw(24f))
         col.addView(Look.row(this, 12f,
             toggle("English", !es) { Prefs.set(this, "es", false); render() },
             toggle("Español", es) { Prefs.set(this, "es", true); render() }), lpw(8f))

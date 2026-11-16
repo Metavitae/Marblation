@@ -29,11 +29,14 @@ public class Marble {
     public enum Kind { MIXED, LIGHT, HEAVY, WONKY }
 
     /** Ten marbles of one kind: a mixed race gets a random split with at least 2 of each; a class race, ten of that class. */
-    public static Marble[] field(long seed, Kind kind) {
-        if (kind == Kind.MIXED) return field(seed);
+    public static Marble[] field(long seed, Kind kind) { return field(seed, kind, Theme.PUB); }
+    /** Ten marbles of one kind, named for the theme. */
+    public static Marble[] field(long seed, Kind kind, Theme theme) {
+        Marble[] base = kind == Kind.MIXED ? field(seed) : null;
         Cls c = kind == Kind.LIGHT ? Cls.LIGHT : kind == Kind.HEAVY ? Cls.HEAVY : Cls.WONKY;
+        String[] en = theme.names(false), es = theme.names(true);
         Marble[] m = new Marble[10];
-        for (int i = 0; i < 10; i++) m[i] = new Marble(i, c, PUB_EN[i], PUB_ES[i]);
+        for (int i = 0; i < 10; i++) m[i] = new Marble(i, base != null ? base[i].cls : c, en[i], es[i]);
         return m;
     }
 

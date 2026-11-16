@@ -47,6 +47,7 @@ class FanActivity : Activity(), GLSurfaceView.Renderer {
     private val look = floatArrayOf(0f, 0.8f, 0f); private val eye = floatArrayOf(1f, 1.6f, 1f)
     private val es get() = Prefs.spanish(this)
     private var nextSfx = 0; private var lastClinkMs = 0L
+    private var raceTheme = com.metavitae.marblation.engine.Theme.PUB
 
     override fun onCreate(b: Bundle?) {
         super.onCreate(b)
@@ -112,7 +113,9 @@ class FanActivity : Activity(), GLSurfaceView.Renderer {
             "HELLO" -> lastHello = System.currentTimeMillis()
             "RACE" -> if (p.size >= 4) {
                 val seed = p[2].toLongOrNull() ?: return
-                val field = Marble.field(seed, p.getOrNull(7)?.let { k -> runCatching { Marble.Kind.valueOf(k) }.getOrNull() } ?: Marble.Kind.MIXED)
+                val th = p.getOrNull(8)?.let { k -> runCatching { com.metavitae.marblation.engine.Theme.valueOf(k) }.getOrNull() } ?: com.metavitae.marblation.engine.Theme.PUB
+                if (stage.theme != th) stage.setTheme(th); music.theme = th; raceTheme = th
+                val field = Marble.field(seed, p.getOrNull(7)?.let { k -> runCatching { Marble.Kind.valueOf(k) }.getOrNull() } ?: Marble.Kind.MIXED, th)
                 p.getOrNull(4)?.split(',')?.forEach { kv -> val a = kv.split(':'); val id = a.getOrNull(0)?.toIntOrNull(); if (id != null && id in 0..9 && (a.getOrNull(1) ?: "").isNotEmpty()) field[id].fanName = a[1] }
                 val rc = Race(Route(Route.decode(p[3]), p.getOrNull(5) == "1", p.getOrNull(6)?.toIntOrNull() ?: 1), field, seed)
                 nextSfx = 0
@@ -120,7 +123,7 @@ class FanActivity : Activity(), GLSurfaceView.Renderer {
                 picker.visibility = View.GONE; place.visibility = View.VISIBLE
                 status.text = if (es) "¡Arrancan!" else "They're off!"
                 talk?.shutdown()
-                talk = Talk(this, es, Prefs.spicy(this)).also { it.onLine = { who, text -> ui.post { say(who.name + "  " + text); music.duck = 0.35f } }; it.onRitual = { ui.post { music.excited = true; music.drumRoll() } } }
+                talk = Talk(this, es, Prefs.spicy(this), raceTheme).also { it.onLine = { who, text -> ui.post { say(who.name + "  " + text); music.duck = 0.35f } }; it.onRitual = { ui.post { music.excited = true; music.drumRoll() } } }
                 ui.postDelayed({ race?.let { r -> talk?.start(r, chosen, if (chosen >= 0) r.marbles[chosen].name(es) else "") } }, 400)
                 music.excited = false; if (Prefs.music(this)) music.startTune(); music.barrel()
                 ui.post(tick)

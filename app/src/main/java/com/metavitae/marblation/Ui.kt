@@ -26,6 +26,8 @@ object Prefs {
     fun music(c: Context) = p(c).getBoolean("music", true)
     fun tutorialSeen(c: Context) = p(c).getBoolean("tut", false)
     fun set(c: Context, key: String, v: Boolean) = p(c).edit().putBoolean(key, v).apply()
+    fun theme(c: Context) = runCatching { com.metavitae.marblation.engine.Theme.valueOf(p(c).getString("theme", "PUB") ?: "PUB") }.getOrDefault(com.metavitae.marblation.engine.Theme.PUB)
+    fun setTheme(c: Context, t: com.metavitae.marblation.engine.Theme) = p(c).edit().putString("theme", t.name).apply()
     fun lastVenue(c: Context) = p(c).getString("venue", "") ?: ""
     fun setVenue(c: Context, v: String) = p(c).edit().putString("venue", v).apply()
 }

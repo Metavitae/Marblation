@@ -228,7 +228,7 @@ class BuildActivity : Activity(), GLSurfaceView.Renderer {
         val inv = refPose.inverse()
         val rels = spots.map { sp -> val p = sp.placed
             Tracks.Rel(p.piece, Tracks.poseArray(inv.compose(Tracks.pieceToPose(p.x, p.y, p.z, p.yaw))), p.onWall, sp.wall?.let { inv.transformPoint(it) }) }
-        Tracks.save(this, Tracks.Saved(v, n, ref, loop, laps, trackSize(), rels, System.currentTimeMillis(), if (ref == "place") placeWidth else 0f))
+        Tracks.save(this, Tracks.Saved(v, n, ref, loop, laps, trackSize(), rels, System.currentTimeMillis(), if (ref == "place") placeWidth else 0f, theme))
         Prefs.setVenue(this, v)
         Diary.note(this, "SAVED $v / $n: ${rels.size} pieces, found next time by $ref")
         ui.post { music.set(); say(when (ref) {
@@ -249,11 +249,14 @@ class BuildActivity : Activity(), GLSurfaceView.Renderer {
     private val fanPicks = HashMap<Int, String>()
     private var nextSfx = 0
     private val es get() = Prefs.spanish(this)
+    /** The theme being raced (home screen); a saved track brings its own. */
+    private val theme by lazy { Prefs.theme(this) }
 
     override fun onCreate(b: Bundle?) {
         super.onCreate(b)
+        intent.getStringExtra("venue")?.let { v -> Tracks.find(this, v, intent.getStringExtra("track") ?: "")?.let { t -> if (t.theme != Prefs.theme(this)) Prefs.setTheme(this, t.theme) } }
         window.addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON or WindowManager.LayoutParams.FLAG_FULLSCREEN)
-        music = Music(this)
+        music = Music(this).also { it.theme = theme }
         link = Link(this)
         link.onMessage = { parts, _ -> ui.post { onLink(parts) } }
         buildUi()
@@ -368,7 +371,7 @@ class BuildActivity : Activity(), GLSurfaceView.Renderer {
             else -> (if (es) "mejor: " else "best: ") + (p.best?.let { if (es) it.es else it.en } ?: (if (es) "cualquiera" else "anyone"))
         }
         picked.text = (if (moving) (if (es) "Moviendo la ${replacing + 1} › apunta a su nuevo lugar y toca Set it" else "Moving ${replacing + 1} › point at its new place, tap Set it") + " · ✓ keep · ✕ remove · ↩ cancel"
-            else "${p.family(es)} › " + p.title(es) + " · " + tip) + sizeNote()
+            else "${p.family(es)} › " + theme.piece(p, es) + " · " + tip) + sizeNote()
     }
 
     /**
@@ -541,7 +544,7 @@ class BuildActivity : Activity(), GLSurfaceView.Renderer {
         GLES20.glTexParameteri(GLES11Ext.GL_TEXTURE_EXTERNAL_OES, GLES20.GL_TEXTURE_MAG_FILTER, GLES20.GL_LINEAR)
         bgProg = Shade.program("attribute vec2 p; attribute vec2 t; varying vec2 v; void main(){ v=t; gl_Position=vec4(p,0.0,1.0); }",
             "#extension GL_OES_EGL_image_external : require\nprecision mediump float; varying vec2 v; uniform samplerExternalOES s; void main(){ gl_FragColor=vec4(texture2D(s,v).rgb,1.0); }")
-        stage.init(withCamera = true)
+        stage.init(withCamera = true); stage.setTheme(theme)
     }
     override fun onSurfaceChanged(g: GL10?, width: Int, height: Int) { w = width; h = height; GLES20.glViewport(0, 0, w, h); session?.setDisplayGeometry(windowManager.defaultDisplay.rotation, w, h) }
 
@@ -728,7 +731,7 @@ class BuildActivity : Activity(), GLSurfaceView.Renderer {
         val seed = System.currentTimeMillis()
         val placedNow = spots.map { it.placed }
         val rt = Route(placedNow, loop, laps)
-        val field = Marble.field(seed, kind)
+        val field = Marble.field(seed, kind, theme)
         for ((id, n) in fanPicks) if (n.isNotEmpty()) field[id].fanName = n
         race = Race(rt, field, seed)
         stage.buildRoute(rt)
@@ -736,7 +739,7 @@ class BuildActivity : Activity(), GLSurfaceView.Renderer {
         raceT0 = System.currentTimeMillis()
         tray.visibility = View.GONE; nudges.visibility = View.GONE; results.visibility = View.GONE
         talk?.shutdown()
-        talk = Talk(this, es, Prefs.spicy(this)).also { tk ->
+        talk = Talk(this, es, Prefs.spicy(this), theme).also { tk ->
             tk.onLine = { who, text -> ui.post { say(who.name + "  " + text); music.duck = 0.35f } }
             tk.onRitual = { k -> if (k == "last") ui.post { music.excited = true; music.drumRoll() } }
         }
@@ -746,8 +749,8 @@ class BuildActivity : Activity(), GLSurfaceView.Renderer {
         if (Prefs.music(this)) music.startTune()
         music.barrel()
         val picks = fanPicks.entries.joinToString(",") { "${it.key}:${it.value}" }
-        link.broadcast("RACE", "$seed", Route.encode(placedNow), picks, if (loop) "1" else "0", "$laps", kind.name)
-        Diary.note(this, "RACE seed $seed · ${kind.name.lowercase()} · " + (if (loop) "loop $laps lap(s) · " else "") + "${rt.pieces.size} pieces · %.1f m · %.0f s · order ${race!!.order.joinToString(" ")}".format(rt.length, race!!.duration))
+        link.broadcast("RACE", "$seed", Route.encode(placedNow), picks, if (loop) "1" else "0", "$laps", kind.name, theme.name)
+        Diary.note(this, "RACE seed $seed · ${theme.name.lowercase()} · ${kind.name.lowercase()} · " + (if (loop) "loop $laps lap(s) · " else "") + "${rt.pieces.size} pieces · %.1f m · %.0f s · order ${race!!.order.joinToString(" ")}".format(rt.length, race!!.duration))
     }
 
     private var lastClock = 0L
