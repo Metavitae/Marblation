@@ -10,7 +10,9 @@ public enum Theme {
     NEON("Neon era", "Años neón"),
     MEXICO("Mexican Independence Day", "Independencia de México"),
     CANADA("Canada Day", "Día de Canadá"),
-    USA("US Independence Day", "Independencia de EE. UU.");
+    USA("US Independence Day", "Independencia de EE. UU."),
+    FACTORY("Metal factory", "Fábrica"),
+    SPACE("Space", "Espacio");
 
     public final String en, es;
     Theme(String en, String es) { this.en = en; this.es = es; }
@@ -27,6 +29,12 @@ public enum Theme {
             case MEXICO: return new String[]{"Cohete", "Piñata", "Mariachi", "Tamal", "Chapulín", "Alebrije", "Charro", "Lotería", "Pozole", "Grito"};
             case CANADA: return new String[]{"Maple", "Moose", "Hockey", "Poutine", "Canoe", "Beaver", "Loonie", "Toque", "Igloo", "Syrup"};
             case USA: return new String[]{"Liberty", "Firecracker", "Hot Dog", "Apple Pie", "Sparkler", "Eagle", "Yankee Doodle", "Cheeseburger", "Fireworks", "Stars"};
+            case FACTORY: return es
+                ? new String[]{"Turno", "Comida", "Descanso", "Horas Extra", "Quincena", "Aguinaldo", "Tornillo", "Casco", "Checada", "Capataz"}
+                : new String[]{"Shift", "Lunch", "Break", "Overtime", "Foreman", "Rivet", "Gasket", "Clock-In", "Safety", "Inspector"};
+            case SPACE: return es
+                ? new String[]{"Cometa", "Luna", "Plutón", "Año Luz", "Eclipse", "Órbita", "Nova", "Meteoro", "Agujero Negro", "Houston"}
+                : new String[]{"Comet", "Moon", "Pluto", "Light-Year", "Eclipse", "Orbit", "Nova", "Meteor", "Black Hole", "Houston"};
             default: return es ? Marble.PUB_ES : Marble.PUB_EN;
         }
     }
@@ -78,6 +86,28 @@ public enum Theme {
             case ORBIT: return es ? "Carrito de hot dogs" : "Hot Dog Cart";
             case MAGIC: return es ? "Fuegos artificiales" : "Fireworks";
             case FINISH: return es ? "Campana de la libertad" : "Freedom Bell";
+        }
+        if (this == FACTORY) switch (p) {
+            case START: return es ? "Puerta de acero" : "Steel Gate";
+            case MOTOR: return es ? "Rueda del hámster" : "Hamster Wheel Lift";
+            case PORTAL_IN: return es ? "Prensa de monedas" : "Coin Press";
+            case PORTAL_OUT: return es ? "Rampa de monedas" : "Coin Chute";
+            case LAUNCHER: return es ? "Pistón" : "Piston Punch";
+            case WATERFALL: return es ? "Cascada de acero fundido" : "Molten Steel Falls";
+            case ORBIT: return es ? "Volante de inercia" : "Flywheel";
+            case MAGIC: return es ? "Máquina de salchichas" : "Sausage Machine";
+            case FINISH: return es ? "Silbato del turno" : "Shift Whistle";
+        }
+        if (this == SPACE) switch (p) {
+            case START: return es ? "Plataforma de lanzamiento" : "Launch Pad";
+            case MOTOR: return es ? "Esclusa" : "Airlock Lift";
+            case PORTAL_IN: return es ? "Agujero negro" : "Black Hole";
+            case PORTAL_OUT: return es ? "Agujero blanco" : "White Hole";
+            case LAUNCHER: return es ? "Etapa del cohete" : "Rocket Stage";
+            case WATERFALL: return es ? "Cascada al revés" : "Upside Falls";
+            case ORBIT: return es ? "Órbita lunar" : "Moon Orbit";
+            case MAGIC: return es ? "Abducción" : "Abduction";
+            case FINISH: return es ? "Meta del cometa" : "Comet Finish";
         }
         return p.title(es);
     }

@@ -164,6 +164,12 @@ object Lines {
     val caMisEn = arrayOf("Is it syrup time?", "A moose? Indoors?", "Who's fighting? Is it hockey?", "Fries with gravy? I'm in!", "Can you? Can I what?", "He's building a dam? Now?", "Who are you calling loony?", "A hat? It's not even cold!", "He lives in there?", "Sticky! Everything's sticky!")
     val usMisEn = arrayOf("Free? Everything's free?", "Ears! Cover your ears!", "With mustard, please!", "Is there dessert?", "Don't touch the sparkly end!", "A bird? Where?", "Did he stick a feather in his cap?", "I'll have two!", "Ooooh! Aaaah!", "I see stars, Walt!")
 
+    /** Factory and space: Chuy's misreadings (English: Draft 3; Spanish: the Spanish-First Set, both by the Chat). */
+    val facMisEn = arrayOf("My shift? I'm off at five.", "Already? It's ten in the morning!", "Finally!", "Nobody told me about overtime!", "Four men? I only see one marble.", "Is it riveting? He doesn't look it.", "Gasket? Is that a basket?", "I'm here! Don't write me down as late!", "Safety first? That's a first.", "Who called the inspector?! Hide the coffee machine!")
+    val facMisEs = arrayOf("¿Mi turno? ¡Yo entro hasta las cuatro!", "¡Qué rápido! ¡Si apenas son las diez!", "¡Por fin!", "¡Nadie me avisó de las horas extra!", "¿Ya cayó la quincena? ¡Voy al banco!", "¿Aguinaldo? ¿Ya es diciembre?", "¡A este le falta un tornillo!", "¿De quién es este casco?", "¿Ya chequé? ¡No me descuenten!", "¿El capataz? Ay, no... ¿quién lo llamó?")
+    val spaMisEn = arrayOf("A comet! Everybody make a wish!", "Behind the Moon? The dark side?", "I thought Pluto got fired.", "A year? So he finishes next November?", "Who turned off the lights?!", "Round again? Make him go forward!", "Is he exploding? Somebody duck!", "Duck! Everybody duck!", "Where did he go? He's in the hole!", "Do we have a problem? Walt, do we have a problem?")
+    val spaMisEs = arrayOf("¡Pide un deseo!", "¿Atrás de la Luna? ¿Del lado oscuro?", "Yo pensé que ya lo habían corrido.", "¿Un año? ¡Entonces llega hasta el año que entra!", "¡Otra vez se fue la luz!", "¿Otra vuelta? ¡Que avance!", "¿Nova? ¿No va? ¡Pues sí va!", "¡Agáchense!", "¿A dónde se fue? ¡Se metió al hoyo!", "¿Tenemos un problema? Walt, ¿tenemos un problema?")
+
     fun bank(es: Boolean, spicy: Boolean, theme: com.metavitae.marblation.engine.Theme = com.metavitae.marblation.engine.Theme.PUB): Bank {
         val b = if (es) (if (spicy) ES_SPICY else ES) else (if (spicy) EN_SPICY else EN)
         val none = arrayOf<L>(); val noBicker = arrayOf<Array<L>>()
@@ -180,6 +186,14 @@ object Lines {
                 else b.copy(toast = arrayOf(c("Happy Fourth of July!"), w("Let's hear it!")), lastOrders = arrayOf(w("Final lap!"), c("Light the fuse!")), sneeze = "Liftoff!",
                     mugs = arrayOf(c("FIREWORKS! THEY TURNED INTO FIREWORKS!"), m("Every marble gets its own little show.")),
                     bicker = arrayOf(arrayOf(w("A hot dog: sandwich or not?"), c("Don't start that again.")), arrayOf(c("How many fireworks is too many?"), w("We'll find out tonight, Chuy.")), arrayOf(w("Apple pie or cheeseburger?"), c("Cheeseburger, then pie. I'm not a monster."))))
+            com.metavitae.marblation.engine.Theme.FACTORY -> return if (es) b.copy(toast = none, lastOrders = arrayOf(w("¡Última vuelta!")), mugs = none, bicker = noBicker, sneeze = "")
+                else b.copy(toast = arrayOf(c("Everybody whistle! Shift's starting!"), w("Hard hats on!")), lastOrders = arrayOf(w("Last lap!"), c("Clock-out time!")), sneeze = "Piston!",
+                    mugs = arrayOf(c("THEY'RE SAUSAGES! THE MARBLES ARE SAUSAGES!"), m("The sausage machine. They'll pop back. Probably.")),
+                    bicker = arrayOf(arrayOf(w("Does the coffee machine count as machinery?"), c("It's the only machine that matters, Walt.")), arrayOf(c("Who gets the hard hat today?"), w("Not you. Not after last time.")), arrayOf(w("Is the foreman a robot?"), c("He hasn't blinked since 1987."))))
+            com.metavitae.marblation.engine.Theme.SPACE -> return if (es) b.copy(toast = arrayOf(c("¡Diez, nueve, ocho…!"), w("¡Ignición!")), lastOrders = arrayOf(w("¡Última vuelta!")), mugs = none, bicker = noBicker, sneeze = "")
+                else b.copy(toast = arrayOf(c("Ten, nine, eight..."), w("Ignition!")), lastOrders = arrayOf(w("Last lap!"), c("Engines to full!")), sneeze = "Stage separation!",
+                    mugs = arrayOf(c("THEY'RE BEING ABDUCTED! THEY'RE COWS NOW!"), m("Abduction. They'll be returned. Slightly confused.")),
+                    bicker = arrayOf(arrayOf(w("Do astronauts get the hiccups?"), c("Only on the way down, Walt.")), arrayOf(c("What would the Moon taste like?"), w("Cheese. Everybody knows that, Chuy.")), arrayOf(w("Why is it called a light-year?"), c("Because it's a heavy month."))))
             else -> {}
         }
         if (theme != com.metavitae.marblation.engine.Theme.NEON) return b
@@ -194,5 +208,7 @@ object Lines {
         else if (theme == com.metavitae.marblation.engine.Theme.MEXICO) (if (es) arrayOf() else mxMisEn)
         else if (theme == com.metavitae.marblation.engine.Theme.CANADA) (if (es) arrayOf() else caMisEn)
         else if (theme == com.metavitae.marblation.engine.Theme.USA) (if (es) arrayOf() else usMisEn)
+        else if (theme == com.metavitae.marblation.engine.Theme.FACTORY) (if (es) facMisEs else facMisEn)
+        else if (theme == com.metavitae.marblation.engine.Theme.SPACE) (if (es) spaMisEs else spaMisEn)
         else if (es) (if (spicy) misreadEsSpicy else misreadEs) else (if (spicy) misreadEnSpicy else misreadEn)
 }

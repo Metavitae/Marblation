@@ -9,6 +9,8 @@ All sounds are real recorded instruments, CC0 1.0 (public domain dedication). No
 | m_tuba_*, m_tambourine_1, m_claves_*, m_roll_1, m_crash_1, m_timpani_1, m_cowbell_1, m_shaker_1, m_kick_1 | The Sound Portrait's CC0 sample set (see its LICENSES.md for each original) | CC0 1.0 |
 | m_sax_*, m_upbass_*, m_ride_1, m_snare_1, m_hat_1, m_clap_1, m_tom_1 (the neon tune) | The Sound Portrait's CC0 sample set (VSCO-2-CE and FreePats originals, see its LICENSES.md) | CC0 1.0 |
 | m_trumpet_*, m_trombone_*, m_flute_*, m_nylon_*, m_strings_* (the national days' tunes) | The Sound Portrait's CC0 sample set (VSCO-2-CE and FreePats originals, see its LICENSES.md) | CC0 1.0 |
+| m_anvil_1, m_brakedrum_1 | VSCO-2-CE Percussion (Anvil_Hit1_v2, BrakeDrum1_Hammer_v2) | CC0 1.0 |
+| m_harp_*, m_cello_*, m_timpani_* (space) | The Sound Portrait's CC0 sample set (VSCO-2-CE originals) | CC0 1.0 |
 | clink_c6, clink_g6, clink_c7 | VSCO-2-CE Percussion/Glock (glock_medium_C6/G6/C7) | CC0 1.0 |
 | bell_triangle | VSCO-2-CE Percussion/Triangle3-Hit_v2_rr1 | CC0 1.0 |
 | magic_belltree | VSCO-2-CE Percussion/BellTree_Stroke1_v1 | CC0 1.0 |
