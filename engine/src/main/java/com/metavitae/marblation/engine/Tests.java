@@ -68,7 +68,7 @@ public class Tests {
             if (race.allReached) reached++;
             winners.add(race.order[0]); winnerClasses.add(f[race.order[0]].cls);
             worstDur = Math.max(worstDur, race.duration);
-            for (float[] l : race.lanes) for (float v : l) worstLane = Math.max(worstLane, Math.abs(v));
+            for (int fi = 0; fi < race.frames.size(); fi++) { float[] fr = race.frames.get(fi), l = race.lanes.get(fi); for (int k = 0; k < 10; k++) worstLane = Math.max(worstLane, Math.abs(l[k]) + f[k].radius() - r.halfWidth(fr[k])); }
             boolean lc = false, fin = false;
             for (Race.Event e : race.events) { if (e.type == Race.Ev.LEAD_CHANGE) lc = true; if (e.type == Race.Ev.FINISH) fin = true; }
             if (lc) lead++; if (fin) withFinish++;
@@ -88,7 +88,7 @@ public class Tests {
         check("the result is unknown: many different winners", winners.size() >= 6, winners.size() + " different winners in " + races);
         check("every class wins sometimes", winnerClasses.size() == 3, winnerClasses.toString());
         check("races stay short enough for a bar", worstDur <= Race.MAX_SECONDS * 1.25f, String.format("longest %.0f s", worstDur));
-        check("marbles stay inside the designed width", worstLane <= Route.WIDTH / 2, String.format("widest %.3f of %.3f m", worstLane, Route.WIDTH / 2));
+        check("marbles stay inside the run's width everywhere", worstLane <= 0.002f, String.format("worst %.3f m past the edge", worstLane));
         check("most races have a lead change", lead >= races * 0.6, lead + "/" + races);
         check("every race has a winner", withFinish == races, withFinish + "/" + races);
         check("the pack comes back together on lifts and waterfalls", spreadN == 0 || spreadOut < spreadIn,
@@ -116,6 +116,33 @@ public class Tests {
         for (Route.Connector c : rt.connectors) if (c.kind == Route.Seg.TRANSIT) transit = true;
         check("a portal pair hides the marble between the hatches", transit, "");
 
+        // widths: the room decides, and they never jump
+        check("a long flat run is a sprint lane", Route.widthFor(Route.Seg.RAIL, new float[]{0, 1, 0}, new float[]{2, 1.1f, 0}) == Route.SPRINT, "");
+        check("a short run is classic", Route.widthFor(Route.Seg.RAIL, new float[]{0, 1, 0}, new float[]{0.6f, 1, 0}) == Route.CLASSIC, "");
+        check("a steep drop is single file", Route.widthFor(Route.Seg.FALLS, new float[]{0, 1, 0}, new float[]{0.3f, 0.4f, 0}) == Route.SINGLE, "");
+        float jump = 0; boolean three = false; java.util.Set<Float> seen = new java.util.HashSet<>();
+        for (long sd = 1; sd <= 40; sd++) { Route r = new Route(bar(sd)); for (Route.Connector c : r.connectors) seen.add(c.width);
+            for (int k = 1; k < r.wd.length; k++) { float ds = r.ps[k] - r.ps[k - 1]; if (ds > 1e-4f) jump = Math.max(jump, Math.abs(r.wd[k] - r.wd[k - 1]) / ds); } }
+        three = seen.size() == 3;
+        check("all three widths turn up in made-up bars", three, seen.toString());
+        check("widths change gradually, never a sudden funnel", jump <= (Route.SPRINT - Route.SINGLE) / Route.WIDTH_CHANGE + 0.01f, String.format("steepest %.2f m per m", jump));
+        // more room, more racing: overtakes per metre on sprint lanes vs single file
+        float[] ov = overtakes(); check("sprint lanes give more overtakes than single file", ov[0] > ov[1], String.format("%.2f vs %.2f overtakes per metre", ov[0], ov[1]));
+        // size: a piece twice as big has a path twice as long, same shape
+        Route.Placed small = new Route.Placed(Piece.ORBIT, 0, 0, 0, 0, false), big = new Route.Placed(Piece.ORBIT, 0, 0, 0, 0, false, 2f);
+        float[] a0 = small.world(Piece.ORBIT.path().get(0)), b0 = big.world(Piece.ORBIT.path().get(0));
+        check("pinch to size keeps the shape", Math.abs(b0[2] - 2 * a0[2]) < 1e-4f && Math.abs(b0[1] - 2 * a0[1]) < 1e-4f, "");
+
+        // the founder's first real bar (Nov 16): about 60 m, 20 connectors, mostly Corkscrew Lifts
+        List<Route.Placed> bar60 = new ArrayList<>(); Random br = new Random(60);
+        bar60.add(new Route.Placed(Piece.START, 0, 0.8f, 0, 0, false));
+        float bx = 0, bz = 0;
+        for (int k = 0; k < 19; k++) { bx += 2.2f + br.nextFloat(); bz += (k % 2 == 0 ? 1.2f : -1.2f); bar60.add(new Route.Placed(k % 4 == 3 ? Piece.ORBIT : Piece.MOTOR, bx, 0.4f + 1.4f * br.nextFloat(), bz, br.nextFloat() * 6.28f, br.nextBoolean())); }
+        bar60.add(new Route.Placed(Piece.FINISH, bx + 2.5f, 0.6f, bz, 0, false));
+        Route bigR = new Route(bar60); Race bigRace = new Race(bigR, Marble.field(60), 60);
+        check("a 60 m bar full of motors still races to the end", bigR.ready() && bigRace.allReached && bigRace.duration <= Race.MAX_SECONDS * 1.25f,
+            String.format("%.0f m, %d connectors, %.0f s, problems %s", bigR.length, bigR.connectors.size(), bigRace.duration, bigR.problems));
+
         // 5. far apart, walls, missing pieces, sending the route to the fan's phone
         List<Route.Placed> far = new ArrayList<>();
         far.add(new Route.Placed(Piece.START, 0, 1, 0, 0, false));
@@ -130,6 +157,24 @@ public class Tests {
         Race r1 = new Race(new Route(bar(5)), Marble.field(9), 9), r2 = new Race(new Route(back), Marble.field(9), 9);
         check("the fan's phone rebuilds the very same race", java.util.Arrays.equals(r1.order, r2.order) && r1.frames.size() == r2.frames.size(), "");
         return results;
+    }
+
+    /** Overtakes per metre of path, on sprint-lane points vs single-file points, over many races. */
+    private static float[] overtakes() {
+        double[] n = new double[2], len = new double[2];
+        for (long sd = 1; sd <= 40; sd++) {
+            Route r = new Route(bar(sd)); Race race = new Race(r, Marble.field(sd), sd);
+            for (int f = 1; f < race.frames.size(); f++) {
+                float[] a = race.frames.get(f - 1), b = race.frames.get(f);
+                for (int i = 0; i < 10; i++) for (int k = 0; k < 10; k++) {
+                    if (i == k || !(a[i] < a[k] && b[i] > b[k])) continue;
+                    float w = r.halfWidth(b[k]) * 2;
+                    if (w >= Route.SPRINT - 0.001f) n[0]++; else if (w <= Route.SINGLE + 0.001f) n[1]++;
+                }
+            }
+            for (int k = 1; k < r.ps.length; k++) { float ds = r.ps[k] - r.ps[k - 1]; if (r.wd[k] >= Route.SPRINT - 0.001f) len[0] += ds; else if (r.wd[k] <= Route.SINGLE + 0.001f) len[1] += ds; }
+        }
+        return new float[]{(float) (n[0] / Math.max(1e-6, len[0])), (float) (n[1] / Math.max(1e-6, len[1]))};
     }
 
     private static float spreadWhenLeaderAt(Race race, float s) {

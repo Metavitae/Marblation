@@ -167,8 +167,10 @@ class FanActivity : Activity(), GLSurfaceView.Renderer {
         eye[0] += (ex - eye[0]) * 0.05f; eye[1] += (ey - eye[1]) * 0.05f; eye[2] += (ez - eye[2]) * 0.05f
         Matrix.setLookAtM(view, 0, eye[0], eye[1], eye[2], look[0], look[1], look[2], 0f, 1f, 0f)
         Matrix.perspectiveM(proj, 0, 55f, w / h.toFloat(), 0.03f, 60f)
+        stage.gateUp = (t / 0.8f).coerceIn(0f, 1f)
         for (p in r.route.pieces) stage.drawPiece(p, view, proj)
         stage.drawConnectors(view, proj, preview = false)
+        stage.drawFloaters(view, proj, System.currentTimeMillis() % 1_000_000L / 1000f)
         stage.drawMarbles(r, t, view, proj, eye, picked = chosen)
     }
 }

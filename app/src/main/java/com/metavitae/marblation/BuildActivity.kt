@@ -52,11 +52,15 @@ import kotlin.math.sqrt
  */
 class BuildActivity : Activity(), GLSurfaceView.Renderer {
     // ---------- what has been placed ----------
-    private class Spot(var placed: Route.Placed, var anchor: Anchor?, val wall: FloatArray?, val offset: FloatArray, var t0: FloatArray, var drifted: Boolean = false)
+    private class Spot(var placed: Route.Placed, var anchor: Anchor?, val wall: FloatArray?, val offset: FloatArray, var t0: FloatArray, var drifted: Boolean = false) {
+        var last = t0.clone(); var lastAt = System.currentTimeMillis(); var why = ""
+    }
     private val spots = ArrayList<Spot>()
     private var family: Piece = Piece.START
     private var replacing = -1
-    private var yawNudge = 0f; private var heightNudge = 0f
+    private var yawNudge = 0f; private var heightNudge = 0f; private var scaleNudge = 1f
+    private var raceAnywayUntil = 0L
+    private lateinit var keepBtn: TextView; private lateinit var removeBtn: TextView; private lateinit var cancelBtn: TextView
 
     private lateinit var gl: GLSurfaceView
     private lateinit var overlay: Labels
@@ -130,6 +134,11 @@ class BuildActivity : Activity(), GLSurfaceView.Renderer {
         fun nb(s: String, f: () -> Unit) = Look.button(this, s, false, f).apply { minHeight = 0; textSize = 18f; setPadding(Look.dpi(context, 14f), Look.dpi(context, 8f), Look.dpi(context, 14f), Look.dpi(context, 8f)) }
         nudges.addView(nb("⟲") { yawNudge += 0.26f }); nudges.addView(nb("⟳") { yawNudge -= 0.26f }, lp(top = 8f))
         nudges.addView(nb("▲") { heightNudge += 0.05f }, lp(top = 8f)); nudges.addView(nb("▼") { heightNudge -= 0.05f }, lp(top = 8f))
+        // a grabbed piece: keep it where it is, remove it, or stop moving it
+        keepBtn = nb("✓") { keepSelected() }.apply { textSize = 16f }
+        removeBtn = nb("✕") { removeSelected() }.apply { textSize = 16f; setTextColor(Look.WARN) }
+        cancelBtn = nb("↩") { cancelMove() }.apply { textSize = 16f }
+        nudges.addView(keepBtn, lp(top = 24f)); nudges.addView(removeBtn, lp(top = 8f)); nudges.addView(cancelBtn, lp(top = 8f))
         root.addView(nudges, FrameLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT, Gravity.END or Gravity.CENTER_VERTICAL).apply { marginEnd = m })
 
         // the bottom tray
@@ -164,7 +173,10 @@ class BuildActivity : Activity(), GLSurfaceView.Renderer {
     private fun lp(top: Float = 0f) = LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply { topMargin = Look.dpi(this@BuildActivity, top) }
 
     private fun choose(p: Piece) {
-        family = p; yawNudge = 0f; heightNudge = 0f
+        family = p; yawNudge = 0f; heightNudge = 0f; if (replacing < 0) scaleNudge = 1f
+        val moving = replacing >= 0
+        keepBtn.visibility = if (moving && spots.getOrNull(replacing)?.drifted == true) View.VISIBLE else View.GONE
+        removeBtn.visibility = if (moving) View.VISIBLE else View.GONE; cancelBtn.visibility = if (moving) View.VISIBLE else View.GONE
         for ((k, b) in familyButtons) b.on = k == p || (p == Piece.PORTAL_OUT && k == Piece.PORTAL_IN)
         val tip = when (p) {
             Piece.START -> if (es) "Arranque · aquí salen las diez canicas" else "starts the race · the ten marbles roll out here"
@@ -175,14 +187,47 @@ class BuildActivity : Activity(), GLSurfaceView.Renderer {
             Piece.WATERFALL -> if (es) "junta al grupo · mejor: Pesado" else "merges the pack · best: Heavy"
             else -> "best: " + (p.best?.let { if (es) it.es else it.en } ?: "anyone")
         }
-        picked.text = (if (replacing >= 0) "Point again › " else "${p.family} › ") + p.title + " · " + tip
+        picked.text = (if (moving) (if (es) "Moviendo la ${replacing + 1} › apunta a su nuevo lugar y toca Set it" else "Moving ${replacing + 1} › point at its new place, tap Set it") + " · ✓ keep · ✕ remove · ↩ cancel"
+            else "${p.family} › " + p.title + " · " + tip) + sizeNote()
+    }
+
+    private fun sizeNote() = if (kotlin.math.abs(scaleNudge - 1f) > 0.04f) "  ·  size ×%.1f".format(scaleNudge) else ""
+
+    /** The next kind of piece nobody has used yet, so a first track gets some variety (founder used only motors at first). */
+    private fun nextFamily(): Piece {
+        val used = spots.map { it.placed.piece }.toSet()
+        return listOf(Piece.MOTOR, Piece.LAUNCHER, Piece.WATERFALL, Piece.ORBIT, Piece.MAGIC, Piece.PORTAL_IN).firstOrNull { it !in used }
+            ?: if (Piece.FINISH !in used) Piece.FINISH else family
+    }
+
+    private fun keepSelected() {
+        val i = replacing; if (i < 0) return
+        spots[i].drifted = false; spots[i].why = ""; spots[i].anchor?.pose?.let { spots[i].t0 = floatArrayOf(it.tx(), it.ty(), it.tz()); spots[i].last = spots[i].t0.clone() }
+        Diary.note(this, "KEEP piece ${i + 1} ${spots[i].placed.piece} as it is")
+        replacing = -1; choose(nextFamily()); refreshCounter()
+    }
+    private fun removeSelected() {
+        val i = replacing; if (i < 0) return
+        Diary.note(this, "REMOVE piece ${i + 1} ${spots[i].placed.piece}")
+        spots[i].anchor?.detach(); spots.removeAt(i); replacing = -1; routeDirty = true
+        music.tick(); choose(nextFamily()); refreshCounter()
+    }
+    private fun cancelMove() { replacing = -1; choose(family); refreshCounter() }
+    private fun select(i: Int) {
+        if (mode != Mode.BUILD || i !in spots.indices) return
+        replacing = i; scaleNudge = spots[i].placed.scale
+        choose(spots[i].placed.piece)
+        music.tick()
+        say(if (es) "Pieza ${i + 1}: apunta a su nuevo lugar y toca Set it. Pellizca para cambiar el tamaño." else "Piece ${i + 1}: point at its new place and tap Set it. Pinch to change its size.")
+        Diary.note(this, "SELECT piece ${i + 1} ${spots[i].placed.piece}" + if (spots[i].drifted) " (blinking: ${spots[i].why})" else "")
     }
 
     private fun refreshCounter() {
         val r = route
         val len = r?.length ?: 0f
-        counter.text = "${spots.size} pieces · route %.1f m".format(len) + (if (fanPicks.isNotEmpty()) " · ${fanPicks.size} fan pick" else "")
-        val ready = r?.ready() == true && spots.none { it.drifted }
+        val slipped = spots.count { it.drifted }
+        counter.text = "${spots.size} pieces · route %.1f m".format(len) + (if (slipped > 0) " · $slipped blinking" else "") + (if (fanPicks.isNotEmpty()) " · ${fanPicks.size} fan pick" else "")
+        val ready = r?.ready() == true
         raceBtn.alpha = if (ready) 1f else 0.45f
         testBtn.alpha = if ((r?.px?.size ?: 0) > 2) 1f else 0.45f
     }
@@ -307,7 +352,8 @@ class BuildActivity : Activity(), GLSurfaceView.Renderer {
                 stage.drawPiece(sp.placed, view, proj, warn = blink)
                 sp.wall?.let { wl -> stage.drawBracket(wl, sp.placed, view, proj) }
             }
-            if (r != null) stage.drawConnectors(view, proj, preview = mode == Mode.BUILD || mode == Mode.TEST)
+            if (r != null) { stage.drawConnectors(view, proj, preview = mode == Mode.BUILD || mode == Mode.TEST); stage.drawFloaters(view, proj, now / 1000f) }
+            stage.gateUp = if (mode == Mode.RACE) ((now - raceT0) / 800f).coerceIn(0f, 1f) else if (mode == Mode.DONE) 1f else 0f
             if (mode == Mode.BUILD) aimPlaced?.let { stage.drawPiece(it, view, proj, ghost = true) }
             when (mode) {
                 Mode.TEST -> route?.let { rt -> testS += 0.5f / 60f; stage.drawTestMarble(rt, testS, view, proj, camPos, now / 1000f); if (testS >= rt.length) ui.post { endTest() } }
@@ -318,7 +364,7 @@ class BuildActivity : Activity(), GLSurfaceView.Renderer {
                 }
                 else -> {}
             }
-            postLabels(spots.mapIndexedNotNull { i, sp -> project(sp.placed.x, sp.placed.y + 0.3f, sp.placed.z)?.let { Label(it[0], it[1], "${i + 1}", sp.drifted) } }, lost = false)
+            postLabels(spots.mapIndexedNotNull { i, sp -> project(sp.placed.x, sp.placed.y + 0.3f * sp.placed.scale, sp.placed.z)?.let { top -> val c = project(sp.placed.x, sp.placed.y + 0.1f * sp.placed.scale, sp.placed.z) ?: top; Label(top[0], top[1], "${i + 1}", sp.drifted, c[0], c[1]) } }, lost = false)
         } catch (e: Exception) { }
     }
 
@@ -350,7 +396,7 @@ class BuildActivity : Activity(), GLSurfaceView.Renderer {
         val f = cam.displayOrientedPose.zAxis
         val yaw = atan2(-f[0], -f[2]) + yawNudge
         val pc = if (replacing >= 0) spots[replacing].placed.piece else family
-        aimPlaced = Route.Placed(pc, pos[0], pos[1] + heightNudge, pos[2], yaw, wall)
+        aimPlaced = Route.Placed(pc, pos[0], pos[1] + heightNudge, pos[2], yaw, wall, scaleNudge)
         aimWall = if (wall) p else null
     }
 
@@ -365,34 +411,47 @@ class BuildActivity : Activity(), GLSurfaceView.Renderer {
         if (idx >= 0) { spots[idx].anchor?.detach(); spots[idx] = sp; replacing = -1 }
         else spots.add(sp)
         routeDirty = true
+        val kind = when (hit.trackable) { is Plane -> "plane " + (hit.trackable as Plane).type; is DepthPoint -> "depth"; is Point -> "point"; else -> "instant" }
+        Diary.note(this, (if (idx >= 0) "MOVE piece ${idx + 1}" else "SET piece ${spots.size}") + " ${pl.piece} at %.2f %.2f %.2f yaw %.0f size %.1f %s %s".format(pl.x, pl.y, pl.z, Math.toDegrees(pl.yaw.toDouble()), pl.scale, if (pl.onWall) "wall" else "surface", kind))
         ui.post {
             music.set(); remark(pl)
+            scaleNudge = 1f
             when {
                 pl.piece == Piece.PORTAL_IN && idx < 0 -> choose(Piece.PORTAL_OUT)
-                pl.piece == Piece.PORTAL_OUT && idx < 0 -> choose(Piece.MOTOR)
-                pl.piece == Piece.START && idx < 0 -> choose(Piece.MOTOR)
-                else -> choose(family)
+                idx >= 0 -> choose(family)
+                else -> choose(nextFamily())
             }
             refreshCounter()
         }
     }
 
-    /** Drift check (founder, Nov 16): where each piece should be vs where Google AR holds it now. */
+    /**
+     * Drift check (founder, Nov 16): where each piece should be vs where Google AR holds it now. A piece far away or out
+     * of sight is simply not being watched (Google AR pauses it): that is normal, not a slip (lesson from the founder's
+     * 60 m track, where piece 9 blinked and blocked everything). Only a sudden jump or a lost anchor counts.
+     */
     private fun updateSpots() {
-        for (sp in spots) {
+        val now = System.currentTimeMillis()
+        for ((i, sp) in spots.withIndex()) {
             val a = sp.anchor ?: continue
-            if (a.trackingState == TrackingState.STOPPED) { sp.drifted = true; continue }
-            val p = a.pose
-            val moved = sqrt((p.tx() - sp.t0[0]).let { it * it } + (p.ty() - sp.t0[1]).let { it * it } + (p.tz() - sp.t0[2]).let { it * it })
             val was = sp.drifted
-            sp.drifted = a.trackingState != TrackingState.TRACKING || moved > 0.12f
-            if (mode == Mode.BUILD && !sp.drifted) {
-                val nx = p.tx() + sp.offset[0]; val ny = p.ty() + sp.offset[1]; val nz = p.tz() + sp.offset[2]
-                if (abs(nx - sp.placed.x) + abs(ny - sp.placed.y) + abs(nz - sp.placed.z) > 0.01f) {
-                    sp.placed = Route.Placed(sp.placed.piece, nx, ny, nz, sp.placed.yaw, sp.placed.onWall); routeDirty = true
+            if (a.trackingState == TrackingState.STOPPED) { if (!sp.drifted) { sp.drifted = true; sp.why = "anchor lost" } }
+            else if (a.trackingState == TrackingState.TRACKING) {
+                val p = a.pose
+                if (now - sp.lastAt > 500) {
+                    val jump = sqrt((p.tx() - sp.last[0]).let { it * it } + (p.ty() - sp.last[1]).let { it * it } + (p.tz() - sp.last[2]).let { it * it })
+                    if (jump > 0.25f && !sp.drifted) { sp.drifted = true; sp.why = "jumped %.2f m".format(jump) }
+                    sp.last = floatArrayOf(p.tx(), p.ty(), p.tz()); sp.lastAt = now
                 }
             }
-            if (was != sp.drifted) ui.post { refreshCounter() }
+            if (was != sp.drifted) { Diary.note(this, "BLINK piece ${i + 1} ${sp.placed.piece}: ${sp.why}"); ui.post { refreshCounter() } }
+            if (a.trackingState == TrackingState.TRACKING && mode == Mode.BUILD && !sp.drifted) {
+                val p = a.pose
+                val nx = p.tx() + sp.offset[0]; val ny = p.ty() + sp.offset[1]; val nz = p.tz() + sp.offset[2]
+                if (abs(nx - sp.placed.x) + abs(ny - sp.placed.y) + abs(nz - sp.placed.z) > 0.01f) {
+                    sp.placed = Route.Placed(sp.placed.piece, nx, ny, nz, sp.placed.yaw, sp.placed.onWall, sp.placed.scale); routeDirty = true
+                }
+            }
         }
     }
 
@@ -416,7 +475,13 @@ class BuildActivity : Activity(), GLSurfaceView.Renderer {
     private fun startRace() {
         val r0 = route ?: return
         if (!r0.ready()) { say("WALT  " + (r0.problems.firstOrNull() ?: "Place the start barrel and the finish bell.")); return }
-        if (spots.any { it.drifted }) { say(if (es) "WALT  Una pieza se movió. Apúntale otra vez antes de correr." else "WALT  A piece slipped. Point at it again before we race."); return }
+        val blinking = spots.withIndex().filter { it.value.drifted }.map { it.index + 1 }
+        if (blinking.isNotEmpty() && System.currentTimeMillis() > raceAnywayUntil) {
+            raceAnywayUntil = System.currentTimeMillis() + 5000
+            say(if (es) "WALT  ${blinking.joinToString()} parpadea. Tócala para moverla o conservarla, o toca Race! otra vez para correr así." else "WALT  ${blinking.joinToString()} is blinking. Tap it to move or keep it, or tap Race! again to race anyway.")
+            Diary.note(this, "RACE tapped with blinking pieces $blinking"); return
+        }
+        replacing = -1
         val seed = System.currentTimeMillis()
         val placedNow = spots.map { it.placed }
         val rt = Route(placedNow)
@@ -491,7 +556,7 @@ class BuildActivity : Activity(), GLSurfaceView.Renderer {
     }
 
     // ---------- the numbered labels and slipped warnings, over the camera ----------
-    private class Label(val x: Float, val y: Float, val text: String, val drifted: Boolean)
+    private class Label(val x: Float, val y: Float, val text: String, val drifted: Boolean, val cx: Float = x, val cy: Float = y)
     @Volatile private var labels: List<Label> = emptyList()
     @Volatile private var lostTracking = false
     private fun postLabels(l: List<Label>, lost: Boolean) { labels = l; lostTracking = lost; overlay.postInvalidate() }
@@ -505,7 +570,11 @@ class BuildActivity : Activity(), GLSurfaceView.Renderer {
     private inner class Labels : View(this@BuildActivity) {
         private val p = Paint(Paint.ANTI_ALIAS_FLAG); private val tp = Paint(Paint.ANTI_ALIAS_FLAG).apply { textAlign = Paint.Align.CENTER; isFakeBoldText = true }
         private val small = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = Look.WARN; textSize = Look.dp(this@BuildActivity, 12f); textAlign = Paint.Align.CENTER }
-        init { setOnTouchListener { _, e -> if (e.action == MotionEvent.ACTION_UP) tapLabel(e.x, e.y) else e.action == MotionEvent.ACTION_DOWN } }
+        // pinch to size (founder): the ghost, or the grabbed piece, grows or shrinks and keeps its shape
+        private val pinch = android.view.ScaleGestureDetector(this@BuildActivity, object : android.view.ScaleGestureDetector.SimpleOnScaleGestureListener() {
+            override fun onScale(d: android.view.ScaleGestureDetector): Boolean { scaleNudge = (scaleNudge * d.scaleFactor).coerceIn(0.5f, 2.5f); choose(if (replacing >= 0) spots[replacing].placed.piece else family); return true }
+        })
+        init { setOnTouchListener { _, e -> pinch.onTouchEvent(e); if (e.action == MotionEvent.ACTION_UP && !pinch.isInProgress && e.pointerCount == 1) tapLabel(e.x, e.y); true } }
         override fun onDraw(c: Canvas) {
             val r = Look.dp(context, 13f)
             tp.textSize = Look.dp(context, 13f)
@@ -523,12 +592,17 @@ class BuildActivity : Activity(), GLSurfaceView.Renderer {
             if (lostTracking) { small.color = Color.WHITE; c.drawText(if (es) "Buscando el lugar… mueve el teléfono despacio" else "Finding the room… move the phone slowly", width / 2f, height * 0.4f, small); small.color = Look.WARN }
             if (labels.any { it.drifted }) postInvalidateDelayed(200)
         }
+        /** Tap a piece itself or its number to grab it (founder: he couldn't choose piece 9 and move it). */
         private fun tapLabel(x: Float, y: Float): Boolean {
-            val r = Look.dp(context, 26f)
-            val i = labels.indexOfFirst { abs(it.x - x) < r && abs(it.y - y) < r }
-            if (i < 0 || mode != Mode.BUILD) return false
-            replacing = i; choose(spots[i].placed.piece)
-            say(if (es) "Apunta a donde va la pieza ${i + 1} y toca «Set it»." else "Point at where piece ${i + 1} belongs and tap Set it.")
+            if (mode != Mode.BUILD) return false
+            val r = Look.dp(context, 48f)
+            var best = -1; var bestD = Float.MAX_VALUE
+            for ((i, l) in labels.withIndex()) {
+                val d = minOf(kotlin.math.hypot(l.x - x, l.y - y), kotlin.math.hypot(l.cx - x, l.cy - y))
+                if (d < r && d < bestD) { best = i; bestD = d }
+            }
+            if (best < 0) return false
+            select(labels[best].text.toInt() - 1)
             return true
         }
     }

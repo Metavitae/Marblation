@@ -16,15 +16,15 @@
         android:theme="@android:style/Theme.Material.NoActionBar.Fullscreen">
         <!-- Google AR is optional: phones without it are fans' phones -->
         <meta-data android:name="com.google.ar.core" android:value="optional" />
-        <activity android:name=".MainActivity" android:exported="true" android:screenOrientation="portrait">
+        <activity android:name=".MainActivity" android:exported="true" android:screenOrientation="fullSensor" android:configChanges="orientation|screenSize|screenLayout|smallestScreenSize|keyboardHidden">
             <intent-filter>
                 <action android:name="android.intent.action.MAIN" />
                 <category android:name="android.intent.category.LAUNCHER" />
             </intent-filter>
         </activity>
         <!-- exported so CC can open a screen over adb when testing -->
-        <activity android:name=".BuildActivity" android:exported="true" android:screenOrientation="portrait" />
-        <activity android:name=".FanActivity" android:exported="true" android:screenOrientation="portrait" android:windowSoftInputMode="adjustResize" />
-        <activity android:name=".LabActivity" android:exported="true" android:screenOrientation="portrait" />
+        <activity android:name=".BuildActivity" android:exported="true" android:screenOrientation="fullSensor" android:configChanges="orientation|screenSize|screenLayout|smallestScreenSize|keyboardHidden" />
+        <activity android:name=".FanActivity" android:exported="true" android:screenOrientation="fullSensor" android:configChanges="orientation|screenSize|screenLayout|smallestScreenSize|keyboardHidden" android:windowSoftInputMode="adjustResize" />
+        <activity android:name=".LabActivity" android:exported="true" android:screenOrientation="fullSensor" android:configChanges="orientation|screenSize|screenLayout|smallestScreenSize|keyboardHidden" />
     </application>
 </manifest>

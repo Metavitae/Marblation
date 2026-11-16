@@ -10,8 +10,16 @@ import java.util.List;
  * a rail across, an escalator up, a waterfall or parachutes down, a flight after a launcher.
  */
 public class Route {
-    /** The designed corridor width (metres). It never changes, whatever the connector looks like. */
-    public static final float WIDTH = 0.16f;
+    /**
+     * Designed widths (metres). Each connector has one, and it never changes along that connector (founder: no
+     * bottleneck, and the marbles stay big enough to see); different widths let the marbles really race (founder, Nov 16).
+     * SPRINT = 3-4 abreast, where overtakes happen (long flat runs, flights, parachutes); CLASSIC = 2 abreast (pieces,
+     * climbs, short runs); SINGLE = single file (only on steep drops, where they fall fast and spread out anyway).
+     * Where one width meets another it changes gradually over at least half a metre, never in a sudden funnel.
+     */
+    public static final float SPRINT = 0.26f, CLASSIC = 0.16f, SINGLE = 0.08f;
+    public static final float WIDTH = CLASSIC;
+    public static final float WIDTH_CHANGE = 0.5f;
     /** How far the run keeps out from a wall (founder: about half a metre). */
     public static final float WALL_GAP = 0.5f;
     /** Farther than this between two pieces and the app asks for a piece in between (Google AR holds things best within ~8 m of an anchor). */
@@ -24,22 +32,28 @@ public class Route {
         public final Piece piece;
         public float x, y, z, yaw;
         public final boolean onWall;
+        /** Size (founder: pinch to size): the piece grows or shrinks evenly, keeping its shape; 0.5 to 2.5. */
+        public float scale = 1f;
         public Placed(Piece piece, float x, float y, float z, float yaw, boolean onWall) {
             this.piece = piece; this.x = x; this.y = y; this.z = z; this.yaw = yaw; this.onWall = onWall;
+        }
+        public Placed(Piece piece, float x, float y, float z, float yaw, boolean onWall, float scale) {
+            this(piece, x, y, z, yaw, onWall); this.scale = Math.max(0.5f, Math.min(2.5f, scale));
         }
         public float[] fwd() { return new float[]{(float) Math.sin(yaw), 0, (float) Math.cos(yaw)}; }
         public float[] right() { return new float[]{(float) Math.cos(yaw), 0, -(float) Math.sin(yaw)}; }
         /** A point of the piece's own frame, in the room. */
         public float[] world(float[] l) {
             float[] f = fwd(), r = right();
-            return new float[]{x + l[0] * r[0] + l[2] * f[0], y + l[1], z + l[0] * r[2] + l[2] * f[2]};
+            float a = l[0] * scale, b = l[1] * scale, c = l[2] * scale;
+            return new float[]{x + a * r[0] + c * f[0], y + b, z + a * r[2] + c * f[2]};
         }
     }
 
     /** One connector between two pieces. */
     public static class Connector {
-        public final Seg kind; public final int from, to; public final float length;
-        Connector(Seg kind, int from, int to, float length) { this.kind = kind; this.from = from; this.to = to; this.length = length; }
+        public final Seg kind; public final int from, to; public final float length, width;
+        Connector(Seg kind, int from, int to, float length, float width) { this.kind = kind; this.from = from; this.to = to; this.length = length; this.width = width; }
     }
 
     public final List<Placed> pieces;
@@ -48,6 +62,8 @@ public class Route {
     // the path, point by point
     public float[] px = new float[0], py = new float[0], pz = new float[0], ps = new float[0];
     public Seg[] seg = new Seg[0];
+    /** The width of the run at each point (metres). */
+    public float[] wd = new float[0];
     /** Which piece (for PIECE points) or connector (otherwise) a point belongs to. */
     public int[] owner = new int[0];
     public float finishS, length;
@@ -71,8 +87,10 @@ public class Route {
     private final List<float[]> pts = new ArrayList<>();
     private final List<Seg> segs = new ArrayList<>();
     private final List<Integer> owners = new ArrayList<>();
+    private final List<Float> widths = new ArrayList<>();
 
-    private void add(float[] p, Seg s, int owner) { pts.add(p); segs.add(s); owners.add(owner); }
+    private void add(float[] p, Seg s, int owner) { add(p, s, owner, CLASSIC); }
+    private void add(float[] p, Seg s, int owner, float width) { pts.add(p); segs.add(s); owners.add(owner); widths.add(width); }
 
     private void build() {
         boolean hasStart = false, hasFinish = false;
@@ -94,20 +112,25 @@ public class Route {
                     connect(kindFor(prev.piece, e, s0), i - 1, i, e, eDir, s0, sDir);
                 }
             }
-            for (int k = (i > 0 ? 1 : 0); k < local.size(); k++) add(pc.world(local.get(k)), Seg.PIECE, i);
+            float pw = Math.max(SINGLE, Math.min(SPRINT, CLASSIC * pc.scale));
+            for (int k = (i > 0 ? 1 : 0); k < local.size(); k++) add(pc.world(local.get(k)), Seg.PIECE, i, pw);
             if (pc.piece == Piece.FINISH) {
                 // the finish line is the middle of the bell's piece
                 finishMarker = pts.size() - local.size() / 2 - 1;
             }
         }
         int n = pts.size();
-        px = new float[n]; py = new float[n]; pz = new float[n]; ps = new float[n]; seg = new Seg[n]; owner = new int[n];
+        px = new float[n]; py = new float[n]; pz = new float[n]; ps = new float[n]; seg = new Seg[n]; owner = new int[n]; wd = new float[n];
         float s = 0;
         for (int i = 0; i < n; i++) {
             float[] p = pts.get(i);
             if (i > 0) s += segs.get(i) == Seg.TRANSIT ? TRANSIT_LEN / transitPoints : dist(pts.get(i - 1), p);
-            px[i] = p[0]; py[i] = p[1]; pz[i] = p[2]; ps[i] = s; seg[i] = segs.get(i); owner[i] = owners.get(i);
+            px[i] = p[0]; py[i] = p[1]; pz[i] = p[2]; ps[i] = s; seg[i] = segs.get(i); owner[i] = owners.get(i); wd[i] = widths.get(i);
         }
+        // widths change gradually: a narrow stretch starts narrowing early, a wide one widens after it begins
+        float rate = (SPRINT - SINGLE) / WIDTH_CHANGE;
+        for (int i = 1; i < n; i++) wd[i] = Math.min(wd[i], wd[i - 1] + rate * (ps[i] - ps[i - 1]));
+        for (int i = n - 2; i >= 0; i--) wd[i] = Math.min(wd[i], wd[i + 1] + rate * (ps[i + 1] - ps[i]));
         length = s;
         finishS = finishMarker >= 0 && finishMarker < n ? ps[finishMarker] : s;
     }
@@ -142,14 +165,15 @@ public class Route {
         int ci = connectors.size();
         if (kind == Seg.TRANSIT) {
             for (int k = 1; k <= transitPoints; k++) { float t = k / (float) transitPoints; add(lerp(e, s, t), Seg.TRANSIT, ci); }
-            connectors.add(new Connector(kind, from, to, TRANSIT_LEN));
+            connectors.add(new Connector(kind, from, to, TRANSIT_LEN, CLASSIC));
             return;
         }
+        float width = widthFor(kind, e, s);
         int n = Math.max(8, (int) (d / 0.02f));
         float before = pathLen();
         if (kind == Seg.FLIGHT) {
             float hMax = 0.25f + 0.15f * d;
-            for (int k = 1; k < n; k++) { float t = k / (float) n; float[] p = lerp(e, s, t); p[1] += 4 * hMax * t * (1 - t); add(p, kind, ci); }
+            for (int k = 1; k < n; k++) { float t = k / (float) n; float[] p = lerp(e, s, t); p[1] += 4 * hMax * t * (1 - t); add(p, kind, ci, width); }
         } else {
             // a smooth curve leaving along the last piece's exit and arriving along the next piece's entry
             float m = 0.6f * d;
@@ -158,10 +182,28 @@ public class Route {
                 float h00 = 2 * t3 - 3 * t2 + 1, h10 = t3 - 2 * t2 + t, h01 = -2 * t3 + 3 * t2, h11 = t3 - t2;
                 float[] p = new float[3];
                 for (int a = 0; a < 3; a++) p[a] = h00 * e[a] + h10 * m * eDir[a] + h01 * s[a] + h11 * m * sDir[a];
-                add(p, kind, ci);
+                add(p, kind, ci, width);
             }
         }
-        connectors.add(new Connector(kind, from, to, pathLen() - before + dist(pts.get(pts.size() - 1), s)));
+        connectors.add(new Connector(kind, from, to, pathLen() - before + dist(pts.get(pts.size() - 1), s), width));
+    }
+
+    /** The room decides the width (founder's pick, Nov 16): long flat runs are sprint lanes, climbs classic, steep drops single file. */
+    public static float widthFor(Seg kind, float[] e, float[] s) {
+        float d = dist(e, s), dy = Math.abs(s[1] - e[1]);
+        switch (kind) {
+            case RAIL: return d > 1.2f && dy < 0.3f * d ? SPRINT : CLASSIC;
+            case FLIGHT: case PARACHUTE: return SPRINT;
+            case FALLS: return SINGLE;
+            default: return CLASSIC;
+        }
+    }
+
+    /** Half the run's width at distance s. */
+    public float halfWidth(float s) {
+        int i = index(s), j = Math.min(i + 1, ps.length - 1);
+        float span = ps[j] - ps[i], t = span > 1e-6f ? (s - ps[i]) / span : 0;
+        return (wd[i] + (wd[j] - wd[i]) * t) / 2;
     }
 
     private float pathLen() { float l = 0; for (int i = 1; i < pts.size(); i++) l += dist(pts.get(i - 1), pts.get(i)); return l; }
@@ -206,7 +248,7 @@ public class Route {
     /** A short text form of the placed pieces, so the fan's phone can rebuild exactly the same route. */
     public static String encode(List<Placed> in) {
         StringBuilder b = new StringBuilder();
-        for (Placed p : in) b.append(p.piece.name()).append(',').append(p.x).append(',').append(p.y).append(',').append(p.z).append(',').append(p.yaw).append(',').append(p.onWall ? 1 : 0).append(';');
+        for (Placed p : in) b.append(p.piece.name()).append(',').append(p.x).append(',').append(p.y).append(',').append(p.z).append(',').append(p.yaw).append(',').append(p.onWall ? 1 : 0).append(',').append(p.scale).append(';');
         return b.toString();
     }
     public static List<Placed> decode(String s) {
@@ -214,7 +256,7 @@ public class Route {
         for (String part : s.split(";")) {
             if (part.isEmpty()) continue;
             String[] f = part.split(",");
-            out.add(new Placed(Piece.valueOf(f[0]), Float.parseFloat(f[1]), Float.parseFloat(f[2]), Float.parseFloat(f[3]), Float.parseFloat(f[4]), f[5].equals("1")));
+            out.add(new Placed(Piece.valueOf(f[0]), Float.parseFloat(f[1]), Float.parseFloat(f[2]), Float.parseFloat(f[3]), Float.parseFloat(f[4]), f[5].equals("1"), f.length > 6 ? Float.parseFloat(f[6]) : 1f));
         }
         return out;
     }

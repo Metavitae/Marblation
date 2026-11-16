@@ -13,12 +13,12 @@ object Tutorial {
         "Every bar is its own track" to "Pick a piece from the tray. Point the dot at a real place: a table, a shelf, a wall, a bottle. A see-through ghost shows where it will go.",
         "Nudge, then set it" to "Turn it or lift it with the buttons on the right, then tap Set it. Pieces on a wall keep half a metre out, so the marbles run in free air.",
         "Start, pieces, finish" to "Place the Barrel Start first and the Last Orders Bell last. The connectors between pieces build themselves: rails, escalators, waterfalls, parachutes, flights.",
-        "If a number blinks" to "Google AR lost that piece. Tap its number and point at it again. When nothing blinks, tap Race! and listen to Walt, Chuy and Old Mac.")
+        "Grab, move, size" to "Tap any piece (or its number) to grab it: point at a new place and tap Set it, pinch to make it bigger or smaller, ✓ keeps it, ✕ removes it. A blinking number means Google AR lost it. Then tap Race! and listen to Walt, Chuy and Old Mac.")
     private val es = listOf(
         "Cada bar es su propia pista" to "Elige una pieza de la bandeja. Apunta el punto a un lugar real: una mesa, una repisa, una pared, una botella. Un fantasma transparente muestra dónde quedará.",
         "Acomódala y fíjala" to "Gírala o súbela con los botones de la derecha y toca Set it. Las piezas en la pared quedan a medio metro, para que las canicas corran por el aire.",
         "Salida, piezas, meta" to "Pon primero el Barril de salida y al final la Campana de la última ronda. Los conectores se arman solos: rieles, escaleras eléctricas, cascadas, paracaídas, vuelos.",
-        "Si un número parpadea" to "Google AR perdió esa pieza. Toca su número y apúntale otra vez. Cuando nada parpadee, toca Race! y escucha a Walt, Chuy y Don Mac.")
+        "Toma, mueve, cambia el tamaño" to "Toca cualquier pieza (o su número) para tomarla: apunta a su nuevo lugar y toca Set it, pellizca para hacerla más grande o más chica, ✓ la conserva, ✕ la quita. Un número que parpadea es una pieza que Google AR perdió. Luego toca Race! y escucha a Walt, Chuy y Don Mac.")
 
     fun show(a: Activity, root: ViewGroup) {
         Prefs.set(a, "tut", true)

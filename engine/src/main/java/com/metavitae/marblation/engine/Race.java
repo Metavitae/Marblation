@@ -35,7 +35,7 @@ public class Race {
     public float duration;
     /** True when all ten crossed the line by themselves (no place had to be given). */
     public boolean allReached;
-    private final float pace;
+    private float pace;
     /** Slower than real marbles, so a bar can follow them (beauty and wonder first). */
     public static final float CALM = 0.8f;
 
@@ -44,6 +44,8 @@ public class Race {
         float est = route.length / (0.6f * CALM);
         pace = est > MAX_SECONDS ? est / MAX_SECONDS : 1f;
         run();
+        // slow pieces (many lifts) can still make it too long: run it again a little faster, the same race otherwise
+        if (duration > MAX_SECONDS) { pace *= duration / MAX_SECONDS * 1.03f; frames.clear(); lanes.clear(); events.clear(); run(); }
     }
 
     private float targetSpeed(Marble m, float s, Random r, float wob) {
@@ -87,7 +89,7 @@ public class Race {
         Random r = new Random(seed);
         float[] s = new float[N], v = new float[N], lane = new float[N], laneGoal = new float[N], wob = new float[N], wobT = new float[N], laneT = new float[N];
         boolean[] done = new boolean[N];
-        float half = Route.WIDTH / 2;
+        float half = Route.CLASSIC / 2;
         for (int i = 0; i < N; i++) {
             // ten in the barrel, a few centimetres apart, spread across the width
             s[i] = 0.02f + 0.035f * (i / 3) + r.nextFloat() * 0.01f;
@@ -126,14 +128,18 @@ public class Race {
                     float ds = s[k] - s[i];
                     if (ds > 0 && ds < 0.05f && Math.abs(lane[k] - lane[i]) < 0.045f) {
                         goal = Math.min(goal, v[k] * 0.98f);
-                        laneGoal[i] = lane[k] > lane[i] ? -half * 0.7f : half * 0.7f;
+                        float hw = route.halfWidth(s[i]);
+                        laneGoal[i] = lane[k] > lane[i] ? -hw * 0.7f : hw * 0.7f;
                     }
                 }
                 laneT[i] -= dt;
-                if (laneT[i] <= 0) { laneGoal[i] = (r.nextFloat() * 2 - 1) * (half - 0.03f); laneT[i] = 1f + r.nextFloat() * 1.2f; }
+                float hwNow = route.halfWidth(s[i]);
+                float room = Math.max(0, hwNow - m.radius() - 0.004f);
+                if (laneT[i] <= 0) { laneGoal[i] = (r.nextFloat() * 2 - 1) * room; laneT[i] = 1f + r.nextFloat() * 1.2f; }
+                laneGoal[i] = Math.max(-room, Math.min(room, laneGoal[i]));
                 v[i] += (goal - v[i]) * Math.min(1f, dt * 3f);
                 lane[i] += (laneGoal[i] - lane[i]) * Math.min(1f, dt * 1.5f);
-                lane[i] = Math.max(-half + 0.028f, Math.min(half - 0.028f, lane[i]));
+                lane[i] = Math.max(-room, Math.min(room, lane[i]));
                 float before = s[i];
                 s[i] = Math.min(route.length, s[i] + v[i] * dt);
                 // event triggers along the path

@@ -107,6 +107,26 @@ class Builder {
         }
     }
 
+    /** A ribbon whose half-width follows the run's own width at each point (route.wd / 2). */
+    fun ribbonW(px: FloatArray, py: FloatArray, pz: FloatArray, from: Int, to: Int, wd: FloatArray, dy: Float = 0f) {
+        for (k in from until to) {
+            val a = side(px, pz, k); val b = side(px, pz, k + 1); val wa = wd[k] / 2; val wb = wd[k + 1] / 2
+            val a0 = floatArrayOf(px[k] - a[0] * wa, py[k] + dy, pz[k] - a[1] * wa); val a1 = floatArrayOf(px[k] + a[0] * wa, py[k] + dy, pz[k] + a[1] * wa)
+            val b0 = floatArrayOf(px[k + 1] - b[0] * wb, py[k + 1] + dy, pz[k + 1] - b[1] * wb); val b1 = floatArrayOf(px[k + 1] + b[0] * wb, py[k + 1] + dy, pz[k + 1] + b[1] * wb)
+            quad(a0, b0, b1, a1); quad(a0, a1, b1, b0)
+        }
+    }
+    /** Two rails at the run's own width at each point. */
+    fun railsW(px: FloatArray, py: FloatArray, pz: FloatArray, from: Int, to: Int, wd: FloatArray, r: Float, dy: Float) {
+        var k = from
+        while (k < to) {
+            val n = minOf(to, k + 2)
+            val a = side(px, pz, k); val b = side(px, pz, n)
+            for (sgn in intArrayOf(-1, 1)) rod(floatArrayOf(px[k] + sgn * a[0] * wd[k] / 2, py[k] + dy, pz[k] + sgn * a[1] * wd[k] / 2), floatArrayOf(px[n] + sgn * b[0] * wd[n] / 2, py[n] + dy, pz[n] + sgn * b[1] * wd[n] / 2), r, 5)
+            k = n
+        }
+    }
+
     /** Two rails along a path at the designed half-width (the connector's sides; the width never changes). */
     fun rails(px: FloatArray, py: FloatArray, pz: FloatArray, from: Int, to: Int, w: Float, r: Float, dy: Float) {
         var k = from
@@ -136,26 +156,26 @@ class Builder {
 /** The one lit shader everything uses: a colour, a glow, and see-through for ghosts. */
 class Shade {
     private var prog = 0
-    private var uM = 0; private var uMv = 0; private var uC = 0; private var uE = 0; private var uA = 0; private var aP = 0; private var aN = 0
+    private var uM = 0; private var uMv = 0; private var uC = 0; private var uE = 0; private var uA = 0; private var uSp = 0; private var aP = 0; private var aN = 0
     private val mvp = FloatArray(16); private val mv = FloatArray(16)
 
     fun init() {
         prog = program(
             "uniform mat4 m; uniform mat4 mv; attribute vec3 p; attribute vec3 n; varying vec3 vn; void main(){ vn=(mv*vec4(n,0.0)).xyz; gl_Position=m*vec4(p,1.0); }",
-            "precision mediump float; uniform vec3 c; uniform vec3 em; uniform float a; varying vec3 vn; void main(){ vec3 N=normalize(vn); float l=abs(dot(N,normalize(vec3(0.3,0.8,0.5)))); float rim=pow(1.0-abs(N.z),2.0); float spec=pow(max(0.0,dot(N,normalize(vec3(0.2,0.6,0.8)))),24.0); vec3 col=c*(0.32+0.68*l)+em*(0.4+1.2*rim)+vec3(spec*0.55); gl_FragColor=vec4(col*a,a); }")
+            "precision mediump float; uniform vec3 c; uniform vec3 em; uniform float a; uniform float sp; varying vec3 vn; void main(){ vec3 N=normalize(vn); float l=abs(dot(N,normalize(vec3(0.3,0.8,0.5)))); float rim=pow(1.0-abs(N.z),2.0); float spec=pow(max(0.0,dot(N,normalize(vec3(0.2,0.6,0.8)))),24.0); float sa=max(a,spec*sp); vec3 col=c*(0.32+0.68*l)*a+em*(0.4+1.2*rim)*a+vec3(spec*sp); gl_FragColor=vec4(col,sa); }")
         uM = GLES20.glGetUniformLocation(prog, "m"); uMv = GLES20.glGetUniformLocation(prog, "mv")
-        uC = GLES20.glGetUniformLocation(prog, "c"); uE = GLES20.glGetUniformLocation(prog, "em"); uA = GLES20.glGetUniformLocation(prog, "a")
+        uC = GLES20.glGetUniformLocation(prog, "c"); uE = GLES20.glGetUniformLocation(prog, "em"); uA = GLES20.glGetUniformLocation(prog, "a"); uSp = GLES20.glGetUniformLocation(prog, "sp")
         aP = GLES20.glGetAttribLocation(prog, "p"); aN = GLES20.glGetAttribLocation(prog, "n")
     }
 
     /** Draws a mesh with a model matrix, under the camera's view and projection. */
-    fun draw(s: Solid?, model: FloatArray, view: FloatArray, proj: FloatArray, c: FloatArray, em: FloatArray = NONE, a: Float = 1f) {
+    fun draw(s: Solid?, model: FloatArray, view: FloatArray, proj: FloatArray, c: FloatArray, em: FloatArray = NONE, a: Float = 1f, spec: Float = 0.55f) {
         if (s == null || s.count == 0) return
         GLES20.glUseProgram(prog)
         Matrix.multiplyMM(mv, 0, view, 0, model, 0)
         Matrix.multiplyMM(mvp, 0, proj, 0, mv, 0)
         GLES20.glUniformMatrix4fv(uM, 1, false, mvp, 0); GLES20.glUniformMatrix4fv(uMv, 1, false, mv, 0)
-        GLES20.glUniform3f(uC, c[0], c[1], c[2]); GLES20.glUniform3f(uE, em[0], em[1], em[2]); GLES20.glUniform1f(uA, a)
+        GLES20.glUniform3f(uC, c[0], c[1], c[2]); GLES20.glUniform3f(uE, em[0], em[1], em[2]); GLES20.glUniform1f(uA, a); GLES20.glUniform1f(uSp, spec)
         s.buf.position(0); GLES20.glVertexAttribPointer(aP, 3, GLES20.GL_FLOAT, false, 24, s.buf)
         s.buf.position(3); GLES20.glVertexAttribPointer(aN, 3, GLES20.GL_FLOAT, false, 24, s.buf)
         GLES20.glEnableVertexAttribArray(aP); GLES20.glEnableVertexAttribArray(aN)
