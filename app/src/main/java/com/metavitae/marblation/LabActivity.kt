@@ -47,6 +47,11 @@ class LabActivity : Activity() {
         val arOk = ar?.isSupported == true
         line("Google AR: " + (ar?.name ?: "unknown") + if (arOk) " (can build the track)" else " (fan's phone only)", arOk)
         Diary.note(this, "LAB Google AR: ${ar?.name}")
+        if (arOk) {
+            val card = try { val sess = com.google.ar.core.Session(this); try { assets.open("start_card.png").use { com.google.ar.core.AugmentedImageDatabase(sess).addImage("card", android.graphics.BitmapFactory.decodeStream(it), 0.15f) }; "accepted" } finally { sess.close() } } catch (e: Exception) { "refused: ${e.javaClass.simpleName}" }
+            line("Start card for Google AR: $card", card == "accepted")
+            Diary.note(this, "LAB start card $card")
+        }
         tts = TextToSpeech(this) { st ->
             runOnUiThread {
                 if (st != TextToSpeech.SUCCESS) { line("Voices: the phone's voice engine did not start", false); return@runOnUiThread }

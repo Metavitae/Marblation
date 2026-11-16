@@ -36,7 +36,7 @@ class Stage {
     private var floaters: List<Floater> = emptyList()
     /** Each connector's stretch of the path (kind, first point, last point), for its own show. */
     private var spans: List<Triple<Route.Seg, Int, Int>> = emptyList()
-    private lateinit var flag: Solid; private lateinit var wing: Solid
+    private lateinit var flag: Solid; private lateinit var wing: Solid; private lateinit var arrow: Solid
     private val bunting = arrayOf(Pal.glassRed, Pal.foam, floatArrayOf(0.2f, 0.45f, 0.9f), Pal.beer, Pal.glassGreen)
     // the current route's connector meshes, by kind
     private var conn: List<Triple<Solid, FloatArray, Float>> = emptyList()
@@ -59,6 +59,11 @@ class Stage {
         startLine = Builder().apply { for (k in -3..3) if (k % 2 == 0) box(k * 0.023f, 0f, 0f, 0.023f, 0.004f, 0.03f) }.build()
         startDark = Builder().apply { for (k in -3..3) if (k % 2 != 0) box(k * 0.023f, 0f, 0f, 0.023f, 0.004f, 0.03f); for (x in floatArrayOf(-Route.CLASSIC / 2 - 0.02f, Route.CLASSIC / 2 + 0.02f)) rod(floatArrayOf(x, 0f, 0f), floatArrayOf(x, 0.16f, 0f), 0.007f, 6) }.build()
         cork = Builder().apply { tube(0.8f, 1f, -1f, 1f, 10) }.build()
+        // an arrow along +z (entrances green, exits pink): a cone head on a short shaft
+        arrow = Builder().apply { rod(floatArrayOf(0f, 0f, -1f), floatArrayOf(0f, 0f, 0.1f), 0.18f, 8); val n = 12
+            for (i in 0 until n) { val a = 2 * PI.toFloat() * i / n; val b2 = 2 * PI.toFloat() * (i + 1) / n
+                tri(floatArrayOf(0.45f * cos(a), 0.45f * sin(a), 0.1f), floatArrayOf(0f, 0f, 1f), floatArrayOf(0.45f * cos(b2), 0.45f * sin(b2), 0.1f))
+                tri(floatArrayOf(0.45f * cos(b2), 0.45f * sin(b2), 0.1f), floatArrayOf(0f, 0f, 0.1f), floatArrayOf(0.45f * cos(a), 0.45f * sin(a), 0.1f)) } }.build()
         flag = Builder().apply { tri(floatArrayOf(-1f, 0f, 0f), floatArrayOf(1f, 0f, 0f), floatArrayOf(0f, -1.6f, 0f)); tri(floatArrayOf(1f, 0f, 0f), floatArrayOf(-1f, 0f, 0f), floatArrayOf(0f, -1.6f, 0f)) }.build()
         wing = Builder().apply { quad(floatArrayOf(0f, 0f, -0.5f), floatArrayOf(2.2f, 0.3f, -0.7f), floatArrayOf(2.4f, 0.3f, 0.4f), floatArrayOf(0f, 0f, 0.5f)); quad(floatArrayOf(0f, 0f, 0.5f), floatArrayOf(2.4f, 0.3f, 0.4f), floatArrayOf(2.2f, 0.3f, -0.7f), floatArrayOf(0f, 0f, -0.5f)) }.build()
         dart = listOf(Builder().apply { rod(floatArrayOf(0f, 0f, -1.4f), floatArrayOf(0f, 0f, 1.2f), 0.12f, 6); tube(0.0f, 0.18f, 1.2f, 1.2f, 6) }.build() to Pal.brass,
@@ -383,6 +388,46 @@ class Stage {
         }
     }
 
+    private fun pointAlong(at: FloatArray, dir: FloatArray, size: Float) {
+        val l = sqrt(dir[0] * dir[0] + dir[1] * dir[1] + dir[2] * dir[2]).coerceAtLeast(1e-6f)
+        val yaw = Math.toDegrees(kotlin.math.atan2(dir[0].toDouble(), dir[2].toDouble())).toFloat()
+        val pitch = -Math.toDegrees(kotlin.math.asin((dir[1] / l).toDouble())).toFloat()
+        Matrix.setIdentityM(m, 0); Matrix.translateM(m, 0, at[0], at[1], at[2]); Matrix.rotateM(m, 0, yaw, 0f, 1f, 0f); Matrix.rotateM(m, 0, pitch, 1f, 0f, 0f); Matrix.scaleM(m, 0, size, size, size)
+    }
+    /**
+     * While building (founder, Nov 16): every piece shows clearly where the marbles come IN (a green arrow pointing in)
+     * and where they go OUT (a pink arrow pointing out), so each connector's two ends are plain to see.
+     */
+    fun drawPorts(p: Route.Placed, view: FloatArray, proj: FloatArray) {
+        blend(true)
+        val path = p.piece.path(); if (path.size < 2) return
+        val sz = 0.06f * p.size()
+        val i0 = p.world(path[0]); val i1 = p.world(path[1]); val din = floatArrayOf(i1[0] - i0[0], i1[1] - i0[1], i1[2] - i0[2])
+        val o0 = p.world(path[path.size - 2]); val o1 = p.world(path[path.size - 1]); val dout = floatArrayOf(o1[0] - o0[0], o1[1] - o0[1], o1[2] - o0[2])
+        if (p.piece != Piece.START && p.piece != Piece.PORTAL_OUT) {
+            val l = sqrt(din[0] * din[0] + din[1] * din[1] + din[2] * din[2]).coerceAtLeast(1e-6f)
+            pointAlong(floatArrayOf(i0[0] - din[0] / l * sz * 1.3f, i0[1] + 0.03f * p.size(), i0[2] - din[2] / l * sz * 1.3f), din, sz)
+            shade.draw(arrow, m, view, proj, PORT_IN, floatArrayOf(0.1f, 0.5f, 0.2f), 0.95f)
+        }
+        if (p.piece != Piece.FINISH && p.piece != Piece.PORTAL_IN) {
+            pointAlong(floatArrayOf(o1[0], o1[1] + 0.03f * p.size(), o1[2]), dout, sz)
+            shade.draw(arrow, m, view, proj, Pal.pink, floatArrayOf(0.5f, 0.08f, 0.2f), 0.95f)
+        }
+    }
+    /** A dotted line from the last piece's exit to the ghost's entrance: how they will connect. */
+    fun drawLink(from: Route.Placed, to: Route.Placed, view: FloatArray, proj: FloatArray) {
+        blend(true)
+        val fp = from.piece.path(); val tp = to.piece.path(); if (fp.size < 2 || tp.size < 2) return
+        val e = from.world(fp.last()); val s0 = to.world(tp.first())
+        val d = sqrt((s0[0] - e[0]).let { it * it } + (s0[1] - e[1]).let { it * it } + (s0[2] - e[2]).let { it * it })
+        val n = (d / 0.08f).toInt().coerceIn(4, 80)
+        for (k in 1 until n) {
+            val t = k / n.toFloat(); val lift = 4f * t * (1 - t) * minOf(0.25f, d * 0.1f)
+            Matrix.setIdentityM(m, 0); Matrix.translateM(m, 0, e[0] + (s0[0] - e[0]) * t, e[1] + (s0[1] - e[1]) * t + lift, e[2] + (s0[2] - e[2]) * t); Matrix.scaleM(m, 0, 0.008f, 0.008f, 0.008f)
+            shade.draw(ball, m, view, proj, Pal.white, floatArrayOf(0.3f, 0.3f, 0.3f), 0.7f)
+        }
+    }
+
     /** A thin brass arm from the wall to a piece that keeps half a metre out. */
     fun drawBracket(wall: FloatArray, p: Route.Placed, view: FloatArray, proj: FloatArray) {
         val dx = p.x - wall[0]; val dy = p.y - wall[1]; val dz = p.z - wall[2]
@@ -467,5 +512,6 @@ class Stage {
     companion object {
         /** Painted crystal for the see-through floors (pub: amber stained glass). */
         val GLASS = floatArrayOf(0.95f, 0.75f, 0.45f)
+        val PORT_IN = floatArrayOf(0.25f, 0.95f, 0.45f)
     }
 }

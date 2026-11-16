@@ -23,6 +23,9 @@ import android.widget.HorizontalScrollView
 import android.widget.LinearLayout
 import android.widget.TextView
 import com.google.ar.core.Anchor
+import com.google.ar.core.AugmentedImage
+import com.google.ar.core.AugmentedImageDatabase
+import com.google.ar.core.Pose
 import com.google.ar.core.ArCoreApk
 import com.google.ar.core.Config
 import com.google.ar.core.Coordinates2d
@@ -65,6 +68,18 @@ class BuildActivity : Activity(), GLSurfaceView.Renderer {
     private lateinit var loopBtn: TextView; private lateinit var lapRow: LinearLayout
     private val lapChips = ArrayList<TextView>()
     private fun hasStart() = spots.any { it.placed.piece == Piece.START }
+    // ---------- the place's memory (founder, Nov 16): save a track per bar; next visit, recognise the place ----------
+    private var arConfig: Config? = null
+    private val markerPose = HashMap<String, Pose>(); private val markerAt = HashMap<String, Long>()
+    @Volatile private var pendingLoad: Tracks.Saved? = null
+    private var loadStartedAt = 0L
+    @Volatile private var loadByStart = false
+    @Volatile private var markMode = false
+    @Volatile private var captureRequest = false
+    private var saving: Pair<String, String>? = null
+    private var savingAt = 0L
+    private var placeBitmap: android.graphics.Bitmap? = null; private var placeWidth = 0f
+    private lateinit var saveBtn: TextView; private lateinit var fallbackBtn: TextView
     private lateinit var keepBtn: TextView; private lateinit var removeBtn: TextView; private lateinit var cancelBtn: TextView
 
     private lateinit var gl: GLSurfaceView
@@ -92,6 +107,132 @@ class BuildActivity : Activity(), GLSurfaceView.Renderer {
     private var routeDirty = true
     private var lastRouteBuild = 0L
 
+    // ---------- the place's memory ----------
+    /** The images Google AR looks for: the printed start card, and this place's own marker photo if there is one. */
+    private fun images(s: Session): AugmentedImageDatabase {
+        val db = AugmentedImageDatabase(s)
+        try { assets.open("start_card.png").use { db.addImage("card", android.graphics.BitmapFactory.decodeStream(it), 0.15f) } } catch (e: Exception) { Diary.note(this, "CARD image refused: $e") }
+        placeBitmap?.let { b -> try { db.addImage("place", b, placeWidth) } catch (e: Exception) { Diary.note(this, "PLACE marker refused: $e") } }
+        return db
+    }
+    private fun reloadImages() { val s = session ?: return; val c = arConfig ?: return; gl.queueEvent { try { s.pause(); c.augmentedImageDatabase = images(s); s.configure(c); s.resume() } catch (e: Exception) { Diary.note(this, "IMAGES reload failed: $e") } } }
+
+    private fun startLoad(t: Tracks.Saved) {
+        pendingLoad = t; loadStartedAt = System.currentTimeMillis(); loadByStart = false
+        if (t.ref == "place") { val f = Tracks.markerFile(this, t.venue, t.name); if (f.exists()) { placeBitmap = android.graphics.BitmapFactory.decodeFile(f.path); placeWidth = t.markerWidth } }
+        Diary.note(this, "LOAD ${t.venue} / ${t.name}: ${t.pieces.size} pieces, by ${t.ref}")
+        ui.postDelayed({
+            when (t.ref) {
+                "place" -> say(if (es) "WALT  Apunta a la marca del lugar que fotografiaste en ${t.venue}." else "WALT  Point at the place's mark you photographed at ${t.venue}.")
+                "card" -> say(if (es) "WALT  Apunta a la tarjeta de Marblation." else "WALT  Point at the Marblation start card.")
+                else -> say(if (es) "WALT  Apunta adonde estaba el barril y toca Set it." else "WALT  Point where the barrel was and tap Set it.")
+            }
+            if (t.ref != "start") fallbackBtn.visibility = View.VISIBLE else choose(Piece.START)
+        }, 800)
+    }
+
+    /** Where a saved piece goes, given the reference's pose in the room now. */
+    private fun ghostOf(t: Tracks.Saved, r: Tracks.Rel, ref: Pose): Route.Placed {
+        val w = ref.compose(Tracks.arrayPose(r.pose))
+        return Route.Placed(r.piece, w.tx(), w.ty(), w.tz(), Tracks.yawOf(w), r.onWall, t.size)
+    }
+    /** Laying it from the barrel: the reference that puts the saved barrel where the ghost barrel is now. */
+    private fun startRefFrom(t: Tracks.Saved, a: Route.Placed): Pose {
+        val startRel = t.pieces.firstOrNull { it.piece == Piece.START }?.let { Tracks.arrayPose(it.pose) } ?: Pose.IDENTITY
+        return Tracks.pieceToPose(a.x, a.y, a.z, a.yaw).compose(startRel.inverse())
+    }
+
+    /** Puts the whole saved track back in the room (GL thread). */
+    private fun placeAll(t: Tracks.Saved, ref: Pose) {
+        val s = session ?: return
+        for (sp in spots) sp.anchor?.detach()
+        spots.clear()
+        for (r in t.pieces) {
+            val pl = ghostOf(t, r, ref)
+            val anchor = try { s.createAnchor(Pose(floatArrayOf(pl.x, pl.y, pl.z), floatArrayOf(0f, 0f, 0f, 1f))) } catch (e: Exception) { null }
+            val wall = r.wall?.let { ref.transformPoint(it) }
+            spots.add(Spot(pl, anchor, wall, floatArrayOf(0f, 0f, 0f), floatArrayOf(pl.x, pl.y, pl.z)))
+        }
+        pendingLoad = null; loadByStart = false; replacing = -1
+        loop = t.loop; laps = t.laps; scaleNudge = t.size; routeDirty = true
+        Diary.note(this, "LOADED ${t.venue} / ${t.name}: ${t.pieces.size} pieces back, by ${t.ref}")
+        ui.post { fallbackBtn.visibility = View.GONE; paintLaps(); choose(nextFamily()); refreshCounter(); music.set(); say(if (es) "CHUY  ¡Volvió la pista de ${t.venue}! ¿Corremos?" else "CHUY  The ${t.venue} track is back! Shall we race?") }
+    }
+
+    private fun askSave() {
+        if (spots.isEmpty()) { say(if (es) "WALT  Todavía no hay pista que guardar." else "WALT  There's no track to save yet."); return }
+        val box = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL; setPadding(Look.dpi(context, 20f), Look.dpi(context, 8f), Look.dpi(context, 20f), 0) }
+        val venue = android.widget.EditText(this).apply { hint = if (es) "Lugar (bar o restaurante)" else "Place (bar or restaurant)"; setText(Prefs.lastVenue(this@BuildActivity)) }
+        val name = android.widget.EditText(this).apply { hint = if (es) "Nombre de la pista" else "Track name"; setText((if (es) "Pista " else "Track ") + (Tracks.all(this@BuildActivity).count { it.venue == Prefs.lastVenue(this@BuildActivity) } + 1)) }
+        box.addView(venue); box.addView(name)
+        android.app.AlertDialog.Builder(this)
+            .setTitle(if (es) "Guardar esta pista" else "Save this track")
+            .setMessage(if (es) "Para encontrarla la próxima vez, toma una foto de algo plano y especial del lugar: un póster, una pared con dibujos, un letrero, un menú. (Una lámpara o una botella no sirven: no son planas.)" else "To find it next time, take a photo of something flat and special here: a poster, a patterned wall, a sign, a menu board. (A lamp or a bottle won't do: they aren't flat.)")
+            .setView(box)
+            .setPositiveButton(if (es) "📸 Foto de una marca" else "📸 Photo of a mark") { _, _ -> beginMark(venue.text.toString().trim().ifEmpty { "Bar" }, name.text.toString().trim().ifEmpty { "Track" }) }
+            .setNeutralButton(if (es) "Sin foto" else "No photo") { _, _ -> saveFallback(venue.text.toString().trim().ifEmpty { "Bar" }, name.text.toString().trim().ifEmpty { "Track" }) }
+            .setNegativeButton(if (es) "Cancelar" else "Cancel", null)
+            .show()
+    }
+    private var markFor: Pair<String, String>? = null
+    private fun beginMark(v: String, n: String) {
+        markFor = v to n; markMode = true
+        setBtn.text = if (es) "📸 Tomarla" else "📸 Take it"
+        say(if (es) "WALT  Llena el cuadro con algo plano y con mucho detalle, a un metro o dos, y toca 📸." else "WALT  Fill the square with something flat and detailed, a metre or two away, and tap 📸.")
+        overlay.postInvalidate()
+    }
+    /** Takes the photo of the place's mark: the middle of the camera picture, with its real width from Google AR. GL thread. */
+    private fun capture(frame: com.google.ar.core.Frame, cam: com.google.ar.core.Camera) {
+        val (v, n) = markFor ?: return
+        try {
+            val img = frame.acquireCameraImage()
+            val iw = img.width; val ih = img.height
+            val y = img.planes[0]; val buf = y.buffer; val rs = y.rowStride
+            val side = (minOf(iw, ih) * 0.6f).toInt(); val x0 = (iw - side) / 2; val y0 = (ih - side) / 2
+            val px = IntArray(side * side)
+            for (r in 0 until side) for (c in 0 until side) { val g = buf.get((y0 + r) * rs + x0 + c).toInt() and 0xff; px[r * side + c] = (0xff shl 24) or (g shl 16) or (g shl 8) or g }
+            img.close()
+            val bmp = android.graphics.Bitmap.createBitmap(px, side, side, android.graphics.Bitmap.Config.ARGB_8888)
+            val hit = frame.hitTest(w / 2f, h * 0.46f).firstOrNull()
+            val d = hit?.distance ?: 1.5f
+            val fx = cam.imageIntrinsics.focalLength[0]
+            val width = (side * d / fx).coerceIn(0.1f, 3f)
+            // Google AR refuses a picture without enough detail: say so at once
+            try { AugmentedImageDatabase(session!!).addImage("test", bmp, width) } catch (e: Exception) {
+                Diary.note(this, "MARK refused (not enough detail): $e")
+                ui.post { say(if (es) "WALT  Ese lugar no tiene suficiente detalle. Prueba un póster, un letrero o una pared con dibujos." else "WALT  That spot hasn't enough detail. Try a poster, a sign or a patterned wall.") }
+                return
+            }
+            placeBitmap = bmp; placeWidth = width
+            Tracks.markerFile(this, v, n).outputStream().use { bmp.compress(android.graphics.Bitmap.CompressFormat.PNG, 100, it) }
+            markMode = false; markFor = null
+            saving = v to n; savingAt = System.currentTimeMillis()
+            Diary.note(this, "MARK photo taken for $v / $n: %.2f m wide at %.1f m".format(width, d))
+            ui.post { setBtn.text = "Set it"; say(if (es) "WALT  Foto lista. Sigue apuntándole un momento…" else "WALT  Got it. Keep pointing at it for a moment…") }
+            reloadImages()
+        } catch (e: Exception) { Diary.note(this, "MARK capture failed: $e"); ui.post { say(if (es) "WALT  No pude tomar la foto. Inténtalo otra vez." else "WALT  I couldn't take the photo. Try again.") } }
+    }
+    /** No photo (or it was never seen again): the card if it's in view, otherwise the barrel. */
+    private fun saveFallback(v: String, n: String) {
+        val cardAt = markerAt["card"] ?: 0L
+        if (System.currentTimeMillis() - cardAt < 60_000) markerPose["card"]?.let { saveTrack(v, n, "card", it); return }
+        val st = spots.firstOrNull { it.placed.piece == Piece.START }?.placed
+        if (st == null) { ui.post { say(if (es) "WALT  Falta el barril de salida." else "WALT  The start barrel is missing.") }; return }
+        saveTrack(v, n, "start", Tracks.pieceToPose(st.x, st.y, st.z, st.yaw))
+    }
+    private fun saveTrack(v: String, n: String, ref: String, refPose: Pose) {
+        val inv = refPose.inverse()
+        val rels = spots.map { sp -> val p = sp.placed
+            Tracks.Rel(p.piece, Tracks.poseArray(inv.compose(Tracks.pieceToPose(p.x, p.y, p.z, p.yaw))), p.onWall, sp.wall?.let { inv.transformPoint(it) }) }
+        Tracks.save(this, Tracks.Saved(v, n, ref, loop, laps, trackSize(), rels, System.currentTimeMillis(), if (ref == "place") placeWidth else 0f))
+        Prefs.setVenue(this, v)
+        Diary.note(this, "SAVED $v / $n: ${rels.size} pieces, found next time by $ref")
+        ui.post { music.set(); say(when (ref) {
+            "place" -> if (es) "CHUY  ¡Guardada! La próxima vez en $v, apúntale a esa marca." else "CHUY  Saved! Next time at $v, just point at that mark."
+            "card" -> if (es) "CHUY  ¡Guardada con la tarjeta! Déjala en su lugar." else "CHUY  Saved with the card! Leave it where it is."
+            else -> if (es) "CHUY  Guardada. La próxima vez, apunta adonde estaba el barril." else "CHUY  Saved. Next time, point where the barrel was." }) }
+    }
+
     // ---------- the race ----------
     private enum class Mode { BUILD, TEST, RACE, DONE }
     @Volatile private var mode = Mode.BUILD
@@ -112,6 +253,7 @@ class BuildActivity : Activity(), GLSurfaceView.Renderer {
         link = Link(this)
         link.onMessage = { parts, _ -> ui.post { onLink(parts) } }
         buildUi()
+        intent.getStringExtra("venue")?.let { v -> Tracks.find(this, v, intent.getStringExtra("track") ?: "")?.let { startLoad(it) } }
         if (checkSelfPermission(Manifest.permission.CAMERA) != PackageManager.PERMISSION_GRANTED) requestPermissions(arrayOf(Manifest.permission.CAMERA), 1)
     }
 
@@ -128,6 +270,10 @@ class BuildActivity : Activity(), GLSurfaceView.Renderer {
         root.addView(counter, FrameLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT, Gravity.TOP or Gravity.START).apply { setMargins(m, Look.dpi(this@BuildActivity, 40f), m, 0) })
         val help = Look.button(this, "?") { Tutorial.show(this, root) }.apply { minHeight = 0; setPadding(Look.dpi(context, 16f), Look.dpi(context, 8f), Look.dpi(context, 16f), Look.dpi(context, 8f)) }
         root.addView(help, FrameLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT, Gravity.TOP or Gravity.END).apply { setMargins(m, Look.dpi(this@BuildActivity, 40f), m, 0) })
+        saveBtn = Look.button(this, if (Prefs.spanish(this)) "💾 Guardar" else "💾 Save") { askSave() }.apply { minHeight = 0; textSize = 14f; setPadding(Look.dpi(context, 14f), Look.dpi(context, 8f), Look.dpi(context, 14f), Look.dpi(context, 8f)) }
+        root.addView(saveBtn, FrameLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT, Gravity.TOP or Gravity.END).apply { setMargins(m, Look.dpi(this@BuildActivity, 40f), Look.dpi(this@BuildActivity, 72f), 0) })
+        fallbackBtn = Look.button(this, if (Prefs.spanish(this)) "Sin marca: ponla desde el barril" else "No mark? Lay it from the barrel") { loadByStart = true; fallbackBtn.visibility = View.GONE; choose(Piece.START); say(if (es) "WALT  Apunta adonde estaba el barril y toca Set it." else "WALT  Point where the barrel was and tap Set it.") }.apply { textSize = 14f; visibility = View.GONE }
+        root.addView(fallbackBtn, FrameLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT, Gravity.CENTER_HORIZONTAL or Gravity.TOP).apply { topMargin = Look.dpi(this@BuildActivity, 150f) })
 
         bubble = Look.text(this, "", 14f).apply {
             background = Look.glass(this@BuildActivity, 16f, 0x38FF3D7F, 0x99FF3D7F.toInt()); setPadding(Look.dpi(context, 12f), Look.dpi(context, 10f), Look.dpi(context, 12f), Look.dpi(context, 10f)); visibility = View.GONE
@@ -282,6 +428,9 @@ class BuildActivity : Activity(), GLSurfaceView.Renderer {
         val ready = r?.ready() == true
         if (::loopBtn.isInitialized) loopBtn.alpha = if (loop || (hasStart() && spots.size >= 3)) 1f else 0.45f
         if (loop) counter.text = counter.text.toString() + " · loop · $laps lap" + (if (laps > 1) "s" else "")
+        val nowMs = System.currentTimeMillis()
+        if (nowMs - (markerAt["place"] ?: 0L) < 3000) counter.text = counter.text.toString() + (if (es) " · marca ✓" else " · mark ✓")
+        if (nowMs - (markerAt["card"] ?: 0L) < 3000) counter.text = counter.text.toString() + (if (es) " · tarjeta ✓" else " · card ✓")
         raceBtn.alpha = if (ready) 1f else 0.45f
         testBtn.alpha = if ((r?.px?.size ?: 0) > 2) 1f else 0.45f
     }
@@ -338,6 +487,8 @@ class BuildActivity : Activity(), GLSurfaceView.Renderer {
                     c.lightEstimationMode = Config.LightEstimationMode.DISABLED
                     c.instantPlacementMode = Config.InstantPlacementMode.LOCAL_Y_UP
                     if (s.isDepthModeSupported(Config.DepthMode.AUTOMATIC)) c.depthMode = Config.DepthMode.AUTOMATIC
+                    arConfig = c
+                    c.augmentedImageDatabase = images(s)
                     s.configure(c)
                 }
                 Diary.note(this, "AR session: depth " + (if (session?.isDepthModeSupported(Config.DepthMode.AUTOMATIC) == true) "supported" else "not supported"))
@@ -394,8 +545,13 @@ class BuildActivity : Activity(), GLSurfaceView.Renderer {
             cam.pose.let { camPos[0] = it.tx(); camPos[1] = it.ty(); camPos[2] = it.tz() }
 
             updateSpots()
+            for (img in frame.getUpdatedTrackables(AugmentedImage::class.java))
+                if (img.trackingState == TrackingState.TRACKING && img.trackingMethod == AugmentedImage.TrackingMethod.FULL_TRACKING) { markerPose[img.name] = img.centerPose; markerAt[img.name] = System.currentTimeMillis() }
+            if (captureRequest) { captureRequest = false; capture(frame, cam) }
+            saving?.let { (v, n) -> val at = markerAt["place"] ?: 0L; if (at > savingAt) { saving = null; markerPose["place"]?.let { saveTrack(v, n, "place", it) } } else if (System.currentTimeMillis() - savingAt > 12000) { saving = null; saveFallback(v, n) } }
+            pendingLoad?.let { pl -> if (!loadByStart && pl.ref != "start") { val at = markerAt[pl.ref] ?: 0L; if (at > loadStartedAt) markerPose[pl.ref]?.let { placeAll(pl, it) } } }
             if (mode == Mode.BUILD) aim(frame, cam)
-            if (setRequest) { setRequest = false; setPiece() }
+            if (setRequest) { setRequest = false; val pl = pendingLoad; if (markMode) { captureRequest = true } else if (pl != null && (loadByStart || pl.ref == "start")) aimPlaced?.let { a -> placeAll(pl, startRefFrom(pl, a)) } else setPiece() }
             val now = System.currentTimeMillis()
             if (routeDirty && now - lastRouteBuild > 400) { routeDirty = false; lastRouteBuild = now; rebuildRoute() }
 
@@ -408,7 +564,15 @@ class BuildActivity : Activity(), GLSurfaceView.Renderer {
             }
             if (r != null) { stage.drawConnectors(view, proj, preview = mode == Mode.BUILD || mode == Mode.TEST); stage.drawFloaters(view, proj, now / 1000f); stage.drawSpectacle(view, proj, now / 1000f, if (mode == Mode.RACE) race else null, (now - raceT0) / 1000f) }
             stage.gateUp = if (mode == Mode.RACE) ((now - raceT0) / 800f).coerceIn(0f, 1f) else if (mode == Mode.DONE) 1f else 0f
-            if (mode == Mode.BUILD) aimPlaced?.let { stage.drawPiece(it, view, proj, ghost = true) }
+            if (mode == Mode.BUILD) {
+                for (sp in spots) stage.drawPorts(sp.placed, view, proj)
+                val pl = pendingLoad
+                if (pl != null && (loadByStart || pl.ref == "start")) aimPlaced?.let { a -> val ref = startRefFrom(pl, a); for (rp in pl.pieces) stage.drawPiece(ghostOf(pl, rp, ref), view, proj, ghost = true) }
+                else if (!markMode) aimPlaced?.let { g ->
+                    stage.drawPiece(g, view, proj, ghost = true); stage.drawPorts(g, view, proj)
+                    if (replacing < 0) spots.lastOrNull()?.let { stage.drawLink(it.placed, g, view, proj) }
+                }
+            }
             when (mode) {
                 Mode.TEST -> route?.let { rt -> testS += 0.5f / 60f; stage.drawTestMarble(rt, testS, view, proj, camPos, now / 1000f); if (testS >= rt.length) ui.post { endTest() } }
                 Mode.RACE, Mode.DONE -> race?.let { rc ->
@@ -644,6 +808,7 @@ class BuildActivity : Activity(), GLSurfaceView.Renderer {
             tp.textSize = Look.dp(context, 13f)
             // the aim dot
             if (mode == Mode.BUILD) { p.style = Paint.Style.STROKE; p.strokeWidth = Look.dp(context, 2f); p.color = Color.WHITE; c.drawCircle(width / 2f, height * 0.46f, Look.dp(context, 8f), p) }
+            if (markMode) { p.style = Paint.Style.STROKE; p.strokeWidth = Look.dp(context, 3f); p.color = Look.GHOST; val sq = minOf(width, height) * 0.6f; c.drawRect(width / 2f - sq / 2, height * 0.46f - sq / 2, width / 2f + sq / 2, height * 0.46f + sq / 2, p) }
             p.style = Paint.Style.FILL
             for (l in labels) {
                 val blink = l.drifted && (System.currentTimeMillis() / 400) % 2 == 0L

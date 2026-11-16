@@ -26,6 +26,8 @@ object Prefs {
     fun music(c: Context) = p(c).getBoolean("music", true)
     fun tutorialSeen(c: Context) = p(c).getBoolean("tut", false)
     fun set(c: Context, key: String, v: Boolean) = p(c).edit().putBoolean(key, v).apply()
+    fun lastVenue(c: Context) = p(c).getString("venue", "") ?: ""
+    fun setVenue(c: Context, v: String) = p(c).edit().putString("venue", v).apply()
 }
 
 /**

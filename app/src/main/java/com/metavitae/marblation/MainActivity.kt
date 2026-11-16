@@ -32,6 +32,12 @@ class MainActivity : Activity() {
         col.addView(Look.button(this, if (es) "Construir la pista" else "Build the track", main = ar) { if (ar) startActivity(Intent(this, BuildActivity::class.java)) }.apply { alpha = if (ar) 1f else 0.5f }, lpw(40f))
         if (!ar) col.addView(Look.text(this, if (es) "Este teléfono no tiene Google AR: puede ser el teléfono del público." else "This phone has no Google AR: it can be the fan's phone.", 13f, false, Look.WARN), lpw(8f))
         col.addView(Look.button(this, if (es) "Teléfono del público" else "Fan's phone", main = !ar) { startActivity(Intent(this, FanActivity::class.java)) }, lpw(12f))
+        val saved = Tracks.all(this)
+        if (ar && saved.isNotEmpty()) col.addView(Look.button(this, (if (es) "Pistas guardadas" else "Saved tracks") + " (${saved.size})") {
+            val items = saved.map { "${it.venue} · ${it.name} · ${it.pieces.size} " + (if (es) "piezas" else "pieces") + when (it.ref) { "place" -> " · 📸"; "card" -> " · 🃏"; else -> "" } }.toTypedArray()
+            android.app.AlertDialog.Builder(this).setTitle(if (es) "¿Qué pista?" else "Which track?").setItems(items) { _, i ->
+                startActivity(Intent(this, BuildActivity::class.java).putExtra("venue", saved[i].venue).putExtra("track", saved[i].name)) }.show()
+        }, lpw(12f))
 
         col.addView(Look.text(this, if (es) "Comentarios" else "Commentary", 13f, true, 0xB3FFFFFF.toInt()), lpw(32f))
         col.addView(Look.row(this, 12f,
