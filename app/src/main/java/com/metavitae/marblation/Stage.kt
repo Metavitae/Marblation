@@ -819,7 +819,7 @@ class Stage {
             val sg = r.seg[idx]
             if (sg == Route.Seg.TRANSIT) continue   // inside the walls, between the hatches
             val mb = race.marbles[i]
-            val rad = mb.radius()
+            val rad = mb.radius() * r.marbleScale()
             val p = r.at(s[i], ln[i])
             val y = p[1] + rad - 0.03f + 0.012f
             val col = Pal.marbles[i]
@@ -866,7 +866,7 @@ class Stage {
         val idx = minOf(r.index(s) + 1, r.seg.size - 1)
         if (r.seg[idx] == Route.Seg.TRANSIT) return
         val p = r.at(s, 0f)
-        Matrix.setIdentityM(m, 0); Matrix.translateM(m, 0, p[0], p[1] - 0.008f, p[2]); Matrix.scaleM(m, 0, 0.022f, 0.022f, 0.022f)
+        Matrix.setIdentityM(m, 0); Matrix.translateM(m, 0, p[0], p[1] - 0.008f, p[2]); val tz = 0.022f * r.marbleScale(); Matrix.scaleM(m, 0, tz, tz, tz)
         shade.draw(ball, m, view, proj, Pal.ghost, Pal.ghost, 0.8f)
     }
 

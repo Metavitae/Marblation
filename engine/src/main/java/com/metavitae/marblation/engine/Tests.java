@@ -147,6 +147,11 @@ public class Tests {
         for (Route.Connector c : sr.connectors) wide &= Math.abs(c.width - Route.CLASSIC * 2.2f) < 1e-4f;
         check("every piece is the start's size", sameSize, "start 2.2x");
         check("every connector has the start's width", wide, String.format("%.3f m", Route.CLASSIC * 2.2f));
+        // a table track (founder 2026-11-16): a quarter-size track still races and the marbles fit its rails
+        List<Route.Placed> table = bar(7); for (Route.Placed pl : table) pl.scale = 0.1f;
+        Route tr = new Route(table); Marble[] tf = Marble.field(7); Race trc = new Race(tr, tf, 7); float over = 0;
+        for (int fi = 0; fi < trc.frames.size(); fi++) { float[] fr = trc.frames.get(fi), l = trc.lanes.get(fi); for (int k = 0; k < 10; k++) over = Math.max(over, Math.abs(l[k]) + tf[k].radius() * tr.marbleScale() - tr.halfWidth(fr[k])); }
+        check("a quarter-size track: smallest is 0.25, all ten finish, marbles fit", Math.abs(tr.size - Route.MIN_SIZE) < 1e-4f && trc.allReached && over < 0.006f, String.format("size %.2f, worst overhang %.1f mm", tr.size, over * 1000));
         check("never single file: a waterfall is at least two abreast", Route.widthFor(Route.Seg.FALLS, new float[]{0, 1, 0}, new float[]{0.3f, 0.4f, 0}) >= Route.CLASSIC, "");
         Race sizedRace = new Race(sr, Marble.field(11), 11);
         check("a big track still races to the end", sizedRace.allReached, String.format("%.0f m, %.0f s", sr.length, sizedRace.duration));

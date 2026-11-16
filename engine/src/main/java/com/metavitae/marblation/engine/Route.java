@@ -37,7 +37,7 @@ public class Route {
         public final Piece piece;
         public float x, y, z, yaw;
         public final boolean onWall;
-        /** Size (founder: pinch to size): the piece grows or shrinks evenly, keeping its shape; 0.5 to 4 (founder kept pinching to the old 2.5 top). */
+        /** Size (founder: pinch to size): the piece grows or shrinks evenly, keeping its shape; 0.25 to 4 (founder kept pinching to the old 2.5 top). */
         public float scale = 1f;
         /** Set by the route for a two-way piece: true when its far end is the entrance (the marbles run it backwards). */
         public boolean reversed = false;
@@ -50,7 +50,7 @@ public class Route {
             this.piece = piece; this.x = x; this.y = y; this.z = z; this.yaw = yaw; this.onWall = onWall;
         }
         public Placed(Piece piece, float x, float y, float z, float yaw, boolean onWall, float scale) {
-            this(piece, x, y, z, yaw, onWall); this.scale = Math.max(0.5f, Math.min(4f, scale));
+            this(piece, x, y, z, yaw, onWall); this.scale = Math.max(MIN_SIZE, Math.min(4f, scale));
         }
         public float[] fwd() { return new float[]{(float) Math.sin(yaw), 0, (float) Math.cos(yaw)}; }
         public float[] right() { return new float[]{(float) Math.cos(yaw), 0, -(float) Math.sin(yaw)}; }
@@ -96,13 +96,17 @@ public class Route {
         // one size for the whole track, set by the start (founder, Nov 16: "keep the sizes equal, the start defines the
         // rest"): every piece takes the start's size, and every connector the start's width
         float g = 1f;
-        for (Placed p : pieces) if (p.piece == Piece.START) { g = p.scale; break; }
+        for (Placed p : pieces) if (p.piece == Piece.START) { g = Math.max(MIN_SIZE, Math.min(4f, p.scale)); break; }
         size = g;
         for (Placed p : pieces) p.auto = g / p.scale;
         build();
     }
     /** The whole track's size (the start's). */
     public float size = 1f;
+    /** Smallest track (founder 2026-11-16 kept pinching at the old 0.5 floor on a table track). */
+    public static final float MIN_SIZE = 0.25f;
+    /** Marbles keep their size down to half size, then shrink with the track so they still fit the rails. */
+    public float marbleScale() { return Math.min(1f, size / 0.5f); }
 
     /** The start barrel first and the finish bell last; everything else in the order placed. */
     private static List<Placed> order(List<Placed> in) {

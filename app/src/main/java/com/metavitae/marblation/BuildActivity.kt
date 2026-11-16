@@ -379,7 +379,7 @@ class BuildActivity : Activity(), GLSurfaceView.Renderer {
      * set, it sizes the start's ghost, so the size is chosen from the beginning (founder).
      */
     private fun resizeTrack(f: Float, note: Boolean = true) {
-        scaleNudge = (trackSize() * f).coerceIn(0.5f, 4f)
+        scaleNudge = (trackSize() * f).coerceIn(Route.MIN_SIZE, 4f)
         val si = spots.indexOfFirst { it.placed.piece == Piece.START }
         if (si >= 0) { val o = spots[si].placed; spots[si].placed = Route.Placed(o.piece, o.x, o.y, o.z, o.yaw, o.onWall, scaleNudge); routeDirty = true }
         choose(if (replacing >= 0) spots[replacing].placed.piece else family)

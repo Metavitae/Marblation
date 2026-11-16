@@ -152,7 +152,9 @@ public class Race {
                 }
                 // don't run through the marble in front: slow to its speed and slide sideways
                 for (int k = 0; k < N; k++) {
-                    if (k == i) continue;
+                    // a marble already over the line never blocks one still racing (on a small track the short run-out
+                    // filled up and the last ones never finished: 2026-11-16)
+                    if (k == i || (done[k] && !done[i])) continue;
                     float ds = s[k] - s[i];
                     if (ds > 0 && ds < 0.05f && Math.abs(lane[k] - lane[i]) < 0.045f) {
                         // a knock: the one behind gives some speed to the one in front, with a clink (founder: the sound
@@ -166,7 +168,7 @@ public class Race {
                 }
                 laneT[i] -= dt;
                 float hwNow = route.halfWidth(s[i]);
-                float room = Math.max(0, hwNow - m.radius() - 0.004f);
+                float room = Math.max(0, hwNow - m.radius() * route.marbleScale() - 0.004f);
                 if (laneT[i] <= 0) { laneGoal[i] = (r.nextFloat() * 2 - 1) * room; laneT[i] = 1f + r.nextFloat() * 1.2f; }
                 laneGoal[i] = Math.max(-room, Math.min(room, laneGoal[i]));
                 if (physical) v[i] = Math.min(v[i], goal); else v[i] += (goal - v[i]) * Math.min(1f, dt * 3f);
