@@ -10,8 +10,8 @@ android {
         applicationId = "com.metavitae.marblation"
         minSdk = 29
         targetSdk = 34
-        versionCode = 12
-        versionName = "0.7.1"
+        versionCode = 13
+        versionName = "0.7.2"
     }
     buildFeatures { buildConfig = true }
     // Test-only key (not a release key) kept in the repo so every CI build installs over the last one.

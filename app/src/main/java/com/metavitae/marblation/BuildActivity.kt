@@ -99,6 +99,7 @@ class BuildActivity : Activity(), GLSurfaceView.Renderer {
     private var tex = 0; private var bgProg = 0
     private val quad: FloatBuffer = fb(floatArrayOf(-1f, -1f, 1f, -1f, -1f, 1f, 1f, 1f)); private val uv: FloatBuffer = fb(FloatArray(8))
     private val view = FloatArray(16); private val proj = FloatArray(16); private val uvArr = FloatArray(8)
+    private var frames = 0L
     private var w = 1; private var h = 1
     private val camPos = FloatArray(3)
     @Volatile private var aimHit: HitResult? = null
@@ -559,6 +560,7 @@ class BuildActivity : Activity(), GLSurfaceView.Renderer {
             cam.pose.let { camPos[0] = it.tx(); camPos[1] = it.ty(); camPos[2] = it.tz() }
 
             updateSpots()
+            if (frames++ % 30 == 0L) for (pl in s.getAllTrackables(Plane::class.java)) if (pl.trackingState == TrackingState.TRACKING && pl.type == Plane.Type.HORIZONTAL_DOWNWARD_FACING) { val y = pl.centerPose.ty(); if (stage.ceilingY.isNaN() || y > stage.ceilingY) stage.ceilingY = y }
             for (img in frame.getUpdatedTrackables(AugmentedImage::class.java))
                 if (img.trackingState == TrackingState.TRACKING && img.trackingMethod == AugmentedImage.TrackingMethod.FULL_TRACKING) { markerPose[img.name] = img.centerPose; markerAt[img.name] = System.currentTimeMillis() }
             if (captureRequest) { captureRequest = false; capture(frame, cam) }

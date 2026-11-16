@@ -30,7 +30,12 @@ class Stage {
         // where it is now and how it drifts: a random wander, gently held near its home (founder: random movements)
         var px = x; var py = y; var pz = z; var vx = 0f; var vy = 0f; var vz = 0f
         var rx = 0f; var ry = 1f; var rz = 0f; var spin = 0f; var spinV = 20f
+        // where it is drifting to: a home near some piece or connector, changed at random (founder, Nov 16)
+        var hx = x; var hy = y; var hz = z; var nextMove = 0f; var ceiling = false
     }
+    private var homes: List<FloatArray> = emptyList()
+    /** The room's ceiling height, if known (Google AR's downward-facing plane, else a guess); the top layer drifts there. */
+    var ceilingY = Float.NaN
     private val wander = java.util.Random()
     private var lastFloat = -1f
     private var floaters: List<Floater> = emptyList()
@@ -45,7 +50,7 @@ class Stage {
 
     fun init(withCamera: Boolean = false) {
         shade.init(withCamera)
-        shade.metals = setOf(Pal.brass); shade.glasses = setOf(GLASS, Pal.water)
+        shade.metals = setOf(Pal.brass); shade.glasses = setOf(GLASS, Pal.water); shade.woods = setOf(Pal.wood, Pal.darkWood)
         for (p in Piece.values()) pieceMesh[p] = buildPiece(p)
         ball = Builder().apply { ball(1f) }.build()
         // the marbles' look (founder's pick, Nov 16): the class sets the material, the theme sets the paint
@@ -219,6 +224,14 @@ class Stage {
         for ((_, a, b) in spanList) { val len = r.ps[b] - r.ps[a]; var d = 0.8f; while (d < len) { homes += r.at(r.ps[a] + d, 0f); d += 1.2f } }
         val rnd = java.util.Random((r.length * 1000).toLong() + r.pieces.size)
         floaters = homes.flatMap { h -> (0 until 2).map { Floater(rnd.nextInt(5), h[0] + (rnd.nextFloat() - 0.5f) * 1.4f * r.size, h[1] + (0.3f + rnd.nextFloat() * 0.8f) * r.size, h[2] + (rnd.nextFloat() - 0.5f) * 1.4f * r.size, (0.7f + rnd.nextFloat() * 0.9f) * r.size, rnd.nextFloat() * 100f) } }.take(90)
+        this.homes = homes
+        // the ceiling layer (founder: "fill the ceiling with movement"): spread over the whole track's area, high up
+        var x0 = 1e9f; var x1 = -1e9f; var z0 = 1e9f; var z1 = -1e9f; var y1 = -1e9f
+        for (i in r.px.indices) { x0 = minOf(x0, r.px[i]); x1 = maxOf(x1, r.px[i]); z0 = minOf(z0, r.pz[i]); z1 = maxOf(z1, r.pz[i]); y1 = maxOf(y1, r.py[i]) }
+        val cy = if (ceilingY.isNaN()) y1 + 1.2f else ceilingY - 0.3f
+        val area = (x1 - x0 + 2f) * (z1 - z0 + 2f)
+        val top = (0 until (area * 1.2f).toInt().coerceIn(16, 60)).map { Floater(rnd.nextInt(5), x0 - 1f + rnd.nextFloat() * (x1 - x0 + 2f), cy - rnd.nextFloat() * 0.35f, z0 - 1f + rnd.nextFloat() * (z1 - z0 + 2f), (1.0f + rnd.nextFloat() * 1.2f) * r.size, rnd.nextFloat() * 100f).also { it.ceiling = true } }
+        floaters = floaters + top
         lastFloat = -1f
         conn = listOfNotNull(
             if (!floor.empty) Triple(floor.build(), GLASS, 0.32f) else null,
@@ -275,8 +288,16 @@ class Stage {
         val fdt = if (lastFloat < 0f) 0f else (t - lastFloat).coerceIn(0f, 0.1f); lastFloat = t
         for (f in floaters) {
             val k = f.seed
-            // a random wander: a little random push each frame, a soft pull home, some drag; turning at random too
-            f.vx += ((wander.nextFloat() - 0.5f) * 0.9f + (f.x - f.px) * 0.25f) * fdt; f.vy += ((wander.nextFloat() - 0.5f) * 0.6f + (f.y - f.py) * 0.3f) * fdt; f.vz += ((wander.nextFloat() - 0.5f) * 0.9f + (f.z - f.pz) * 0.25f) * fdt
+            // now and then it picks somewhere new to drift to: another piece or connector (or, up top, another patch of ceiling)
+            if (t > f.nextMove) {
+                f.nextMove = t + 4f + wander.nextFloat() * 9f
+                if (f.ceiling) { f.hx = f.x + (wander.nextFloat() - 0.5f) * 3f; f.hz = f.z + (wander.nextFloat() - 0.5f) * 3f; f.hy = f.y }
+                else if (homes.isNotEmpty()) { val h = homes[wander.nextInt(homes.size)]; f.hx = h[0] + (wander.nextFloat() - 0.5f) * 0.8f; f.hy = h[1] + 0.3f + wander.nextFloat() * 0.6f; f.hz = h[2] + (wander.nextFloat() - 0.5f) * 0.8f }
+            }
+            // a random wander: a little random push each frame, a soft pull toward where it's going, some drag; random turns
+            val pull = if (f.ceiling) 0.05f else 0.12f
+            f.vx += ((wander.nextFloat() - 0.5f) * 0.9f + (f.hx - f.px) * pull) * fdt; f.vy += ((wander.nextFloat() - 0.5f) * 0.6f + (f.hy - f.py) * 0.3f) * fdt; f.vz += ((wander.nextFloat() - 0.5f) * 0.9f + (f.hz - f.pz) * pull) * fdt
+            val sp2 = f.vx * f.vx + f.vz * f.vz; if (sp2 > 0.09f) { val k2 = 0.3f / kotlin.math.sqrt(sp2); f.vx *= k2; f.vz *= k2 }
             val drag = 1f - 0.5f * fdt; f.vx *= drag; f.vy *= drag; f.vz *= drag
             f.px += f.vx * fdt; f.py += f.vy * fdt; f.pz += f.vz * fdt
             f.spinV += (wander.nextFloat() - 0.5f) * 120f * fdt; f.spinV = f.spinV.coerceIn(-60f, 60f); f.spin += f.spinV * fdt

@@ -179,16 +179,19 @@ class Shade {
      */
     fun init(withCamera: Boolean = false) {
         ar = withCamera
-        val vs = "uniform mat4 m; uniform mat4 mv; attribute vec3 p; attribute vec3 n; varying vec3 vn; varying vec3 vp; void main(){ vn=(mv*vec4(n,0.0)).xyz; vp=(mv*vec4(p,1.0)).xyz; gl_Position=m*vec4(p,1.0); }"
+        val vs = "uniform mat4 m; uniform mat4 mv; attribute vec3 p; attribute vec3 n; varying vec3 vn; varying vec3 vp; varying vec3 op; void main(){ vn=(mv*vec4(n,0.0)).xyz; vp=(mv*vec4(p,1.0)).xyz; op=p; gl_Position=m*vec4(p,1.0); }"
         val env = if (ar) "uniform samplerExternalOES cam; uniform vec2 scr; uniform vec2 uv[4]; vec3 room(vec2 s){ s=clamp(s,0.0,1.0); vec2 t=mix(mix(uv[0],uv[1],s.x),mix(uv[2],uv[3],s.x),s.y); return texture2D(cam,t).rgb; }"
                   else "uniform vec2 scr; vec3 room(vec2 s){ float y=clamp(s.y,0.0,1.0); vec3 lo=vec3(0.10,0.06,0.035); vec3 hi=vec3(0.95,0.75,0.45); float spot=exp(-30.0*dot(s-vec2(0.3,0.8),s-vec2(0.3,0.8)))+0.7*exp(-40.0*dot(s-vec2(0.75,0.7),s-vec2(0.75,0.7))); return mix(lo,hi*0.6,y)+vec3(1.0,0.85,0.6)*spot; }"
         val fs = (if (ar) "#extension GL_OES_EGL_image_external : require\n" else "") +
-            "precision mediump float; uniform vec3 c; uniform vec3 em; uniform float a; uniform float sp; uniform float mat; varying vec3 vn; varying vec3 vp; " + env +
+            "precision mediump float; uniform vec3 c; uniform vec3 em; uniform float a; uniform float sp; uniform float mat; varying vec3 vn; varying vec3 vp; varying vec3 op; " + env +
+            " float hash(vec2 q){ return fract(sin(dot(q,vec2(12.9898,78.233)))*43758.5453); }" +
             " void main(){ vec3 N=normalize(vn); vec3 V=normalize(-vp); vec3 L=normalize(vec3(-0.35,0.85,0.45)); float nl=max(dot(N,L),0.0); float wrap=0.35+0.65*nl;" +
             " vec3 H=normalize(L+V); float hs=pow(max(dot(N,H),0.0),48.0); float fres=pow(1.0-max(dot(N,V),0.0),3.0);" +
             " vec2 sc=gl_FragCoord.xy/scr; vec3 R=reflect(-V,N); vec3 col; float al=a;" +
-            " if(mat>1.5){ vec3 through=room(sc-N.xy*0.06); vec3 refl=room(sc+R.xy*0.3); col=through*c*0.75+refl*(0.15+0.85*fres)+vec3(hs*sp*1.6); al=a*(0.35+0.65*fres)+hs*sp; }" +
-            " else if(mat>0.5){ vec3 refl=room(sc+R.xy*0.35); col=refl*c*1.35+c*0.18*wrap+vec3(hs*sp*1.4)+c*fres*0.6; }" +
+            " if(mat>1.5 && mat<2.5){ vec3 through=room(sc-N.xy*0.06); vec3 refl=room(sc+R.xy*0.3); col=through*c*0.75+refl*(0.15+0.85*fres)+vec3(hs*sp*1.6); al=a*(0.35+0.65*fres)+hs*sp; }" +
+            // wood: real grain (rings bent by the wood's own waves); brushed metal: fine streaks across its shine
+            " else if(mat>2.5){ float g=sin(op.y*90.0+sin(op.x*23.0)*3.0+sin(op.z*17.0)*2.5); float k=0.78+0.22*smoothstep(-0.6,0.9,g)+0.06*hash(floor(op.xz*600.0)); col=c*k*wrap+vec3(hs*sp*0.35)+c*fres*0.12; }" +
+            " else if(mat>0.5){ float br=0.9+0.12*hash(vec2(floor(op.x*900.0+op.z*900.0),floor(op.y*60.0))); vec3 refl=room(sc+R.xy*0.35); col=refl*c*1.35*br+c*0.18*wrap+vec3(hs*sp*1.4)+c*fres*0.6; }" +
             " else { col=c*wrap+vec3(hs*sp*0.5)+c*fres*0.15; }" +
             " col+=em*(0.4+1.2*fres); gl_FragColor=vec4(col*a,max(al,hs*sp*0.8)); }"
         prog = program(vs, fs)
@@ -203,13 +206,13 @@ class Shade {
     fun setEnv(tex: Int, uvCorners: FloatArray?, w: Int, h: Int) { camTex = tex; if (uvCorners != null) System.arraycopy(uvCorners, 0, uvc, 0, 8); sw = w.toFloat(); shh = h.toFloat() }
 
     /** Which material a colour is, unless told: brass and chrome are metal, painted crystal is glass. */
-    var metals: Set<FloatArray> = emptySet(); var glasses: Set<FloatArray> = emptySet()
+    var metals: Set<FloatArray> = emptySet(); var glasses: Set<FloatArray> = emptySet(); var woods: Set<FloatArray> = emptySet()
 
     /** Draws a mesh with a model matrix, under the camera's view and projection. */
     fun draw(s: Solid?, model: FloatArray, view: FloatArray, proj: FloatArray, c: FloatArray, em: FloatArray = NONE, a: Float = 1f, spec: Float = 0.55f, mat: Int = -1) {
         if (s == null || s.count == 0) return
         GLES20.glUseProgram(prog)
-        val mt = if (mat >= 0) mat else if (metals.any { it === c }) METAL else if (glasses.any { it === c }) GLASS else MATTE
+        val mt = if (mat >= 0) mat else if (metals.any { it === c }) METAL else if (glasses.any { it === c }) GLASS else if (woods.any { it === c }) WOOD else MATTE
         GLES20.glUniform1f(uMat, mt.toFloat()); GLES20.glUniform2f(uScr, sw, shh)
         if (ar) { GLES20.glActiveTexture(GLES20.GL_TEXTURE0); GLES20.glBindTexture(android.opengl.GLES11Ext.GL_TEXTURE_EXTERNAL_OES, camTex); GLES20.glUniform1i(uCam, 0); GLES20.glUniform2fv(uUv, 4, uvc, 0) }
         Matrix.multiplyMM(mv, 0, view, 0, model, 0)
@@ -225,7 +228,7 @@ class Shade {
 
     companion object {
         val NONE = floatArrayOf(0f, 0f, 0f)
-        const val MATTE = 0; const val METAL = 1; const val GLASS = 2
+        const val MATTE = 0; const val METAL = 1; const val GLASS = 2; const val WOOD = 3
         fun program(vs: String, fs: String): Int {
             fun sh(type: Int, src: String) = GLES20.glCreateShader(type).also { GLES20.glShaderSource(it, src); GLES20.glCompileShader(it) }
             val p = GLES20.glCreateProgram()
