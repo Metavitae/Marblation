@@ -198,7 +198,7 @@ class Stage {
     private fun place(p: Route.Placed): FloatArray {
         Matrix.setIdentityM(m, 0); Matrix.translateM(m, 0, p.x, p.y, p.z)
         Matrix.rotateM(m, 0, Math.toDegrees(p.yaw.toDouble()).toFloat(), 0f, 1f, 0f)
-        Matrix.scaleM(m, 0, p.scale, p.scale, p.scale)
+        Matrix.scaleM(m, 0, p.size(), p.size(), p.size())
         return m
     }
 

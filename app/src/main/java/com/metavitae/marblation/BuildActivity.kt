@@ -364,7 +364,7 @@ class BuildActivity : Activity(), GLSurfaceView.Renderer {
                 }
                 else -> {}
             }
-            postLabels(spots.mapIndexedNotNull { i, sp -> project(sp.placed.x, sp.placed.y + 0.3f * sp.placed.scale, sp.placed.z)?.let { top -> val c = project(sp.placed.x, sp.placed.y + 0.1f * sp.placed.scale, sp.placed.z) ?: top; Label(top[0], top[1], "${i + 1}", sp.drifted, c[0], c[1]) } }, lost = false)
+            postLabels(spots.mapIndexedNotNull { i, sp -> project(sp.placed.x, sp.placed.y + 0.3f * sp.placed.size(), sp.placed.z)?.let { top -> val c = project(sp.placed.x, sp.placed.y + 0.1f * sp.placed.size(), sp.placed.z) ?: top; Label(top[0], top[1], "${i + 1}", sp.drifted, c[0], c[1]) } }, lost = false)
         } catch (e: Exception) { }
     }
 
@@ -449,7 +449,7 @@ class BuildActivity : Activity(), GLSurfaceView.Renderer {
                 val p = a.pose
                 val nx = p.tx() + sp.offset[0]; val ny = p.ty() + sp.offset[1]; val nz = p.tz() + sp.offset[2]
                 if (abs(nx - sp.placed.x) + abs(ny - sp.placed.y) + abs(nz - sp.placed.z) > 0.01f) {
-                    sp.placed = Route.Placed(sp.placed.piece, nx, ny, nz, sp.placed.yaw, sp.placed.onWall, sp.placed.scale); routeDirty = true
+                    sp.placed = Route.Placed(sp.placed.piece, nx, ny, nz, sp.placed.yaw, sp.placed.onWall, sp.placed.scale).also { it.auto = sp.placed.auto }; routeDirty = true
                 }
             }
         }

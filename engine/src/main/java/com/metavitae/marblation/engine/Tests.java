@@ -119,15 +119,19 @@ public class Tests {
         // widths: the room decides, and they never jump
         check("a long flat run is a sprint lane", Route.widthFor(Route.Seg.RAIL, new float[]{0, 1, 0}, new float[]{2, 1.1f, 0}) == Route.SPRINT, "");
         check("a short run is classic", Route.widthFor(Route.Seg.RAIL, new float[]{0, 1, 0}, new float[]{0.6f, 1, 0}) == Route.CLASSIC, "");
-        check("a steep drop is single file", Route.widthFor(Route.Seg.FALLS, new float[]{0, 1, 0}, new float[]{0.3f, 0.4f, 0}) == Route.SINGLE, "");
+        check("never single file: a waterfall is at least two abreast", Route.widthFor(Route.Seg.FALLS, new float[]{0, 1, 0}, new float[]{0.3f, 0.4f, 0}) >= Route.CLASSIC, "");
         float jump = 0; boolean three = false; java.util.Set<Float> seen = new java.util.HashSet<>();
         for (long sd = 1; sd <= 40; sd++) { Route r = new Route(bar(sd)); for (Route.Connector c : r.connectors) seen.add(c.width);
             for (int k = 1; k < r.wd.length; k++) { float ds = r.ps[k] - r.ps[k - 1]; if (ds > 1e-4f) jump = Math.max(jump, Math.abs(r.wd[k] - r.wd[k - 1]) / ds); } }
-        three = seen.size() == 3;
-        check("all three widths turn up in made-up bars", three, seen.toString());
+        three = seen.contains(Route.SPRINT) && seen.contains(Route.CLASSIC) && !seen.contains(Route.SINGLE);
+        check("sprint and classic widths turn up, single file never", three, seen.toString());
+        // the connectors set the pieces' size: no piece is narrower than the connectors either side of it
+        float narrowest = 9;
+        for (long sd = 1; sd <= 40; sd++) { Route r = new Route(bar(sd)); for (int i = 0; i < r.pieces.size(); i++) for (Route.Connector c : r.connectors) if (c.from == i || c.to == i) narrowest = Math.min(narrowest, Route.CLASSIC * r.pieces.get(i).size() - c.width); }
+        check("pieces grow to match their widest connector", narrowest >= -1e-4f, String.format("worst %.3f m", narrowest));
         check("widths change gradually, never a sudden funnel", jump <= (Route.SPRINT - Route.SINGLE) / Route.WIDTH_CHANGE + 0.01f, String.format("steepest %.2f m per m", jump));
         // more room, more racing: overtakes per metre on sprint lanes vs single file
-        float[] ov = overtakes(); check("sprint lanes give more overtakes than single file", ov[0] > ov[1], String.format("%.2f vs %.2f overtakes per metre", ov[0], ov[1]));
+        float[] ov = overtakes(); check("on rails, sprint lanes give more overtakes than classic ones", ov[0] > ov[1], String.format("%.2f vs %.2f overtakes per metre", ov[0], ov[1]));
         // size: a piece twice as big has a path twice as long, same shape
         Route.Placed small = new Route.Placed(Piece.ORBIT, 0, 0, 0, 0, false), big = new Route.Placed(Piece.ORBIT, 0, 0, 0, 0, false, 2f);
         float[] a0 = small.world(Piece.ORBIT.path().get(0)), b0 = big.world(Piece.ORBIT.path().get(0));
@@ -167,12 +171,12 @@ public class Tests {
             for (int f = 1; f < race.frames.size(); f++) {
                 float[] a = race.frames.get(f - 1), b = race.frames.get(f);
                 for (int i = 0; i < 10; i++) for (int k = 0; k < 10; k++) {
-                    if (i == k || !(a[i] < a[k] && b[i] > b[k])) continue;
+                    if (i == k || !(a[i] < a[k] && b[i] > b[k]) || r.seg[Math.min(r.index(b[k]) + 1, r.seg.length - 1)] != Route.Seg.RAIL) continue;
                     float w = r.halfWidth(b[k]) * 2;
-                    if (w >= Route.SPRINT - 0.001f) n[0]++; else if (w <= Route.SINGLE + 0.001f) n[1]++;
+                    if (w >= Route.SPRINT - 0.001f) n[0]++; else if (Math.abs(w - Route.CLASSIC) < 0.001f) n[1]++;
                 }
             }
-            for (int k = 1; k < r.ps.length; k++) { float ds = r.ps[k] - r.ps[k - 1]; if (r.wd[k] >= Route.SPRINT - 0.001f) len[0] += ds; else if (r.wd[k] <= Route.SINGLE + 0.001f) len[1] += ds; }
+            for (int k = 1; k < r.ps.length; k++) { float ds = r.ps[k] - r.ps[k - 1]; if (r.seg[k] != Route.Seg.RAIL) continue; if (r.wd[k] >= Route.SPRINT - 0.001f) len[0] += ds; else if (Math.abs(r.wd[k] - Route.CLASSIC) < 0.001f) len[1] += ds; }
         }
         return new float[]{(float) (n[0] / Math.max(1e-6, len[0])), (float) (n[1] / Math.max(1e-6, len[1]))};
     }

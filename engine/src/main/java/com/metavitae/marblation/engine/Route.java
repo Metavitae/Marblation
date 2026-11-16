@@ -13,8 +13,11 @@ public class Route {
     /**
      * Designed widths (metres). Each connector has one, and it never changes along that connector (founder: no
      * bottleneck, and the marbles stay big enough to see); different widths let the marbles really race (founder, Nov 16).
-     * SPRINT = 3-4 abreast, where overtakes happen (long flat runs, flights, parachutes); CLASSIC = 2 abreast (pieces,
-     * climbs, short runs); SINGLE = single file (only on steep drops, where they fall fast and spread out anyway).
+     * SPRINT = 3-4 abreast, where overtakes happen (long flat runs, flights, parachutes); CLASSIC = 2 abreast (climbs,
+     * short runs, waterfalls). Never single file anywhere (founder: "these are races after all"); SINGLE is only the
+     * smallest a pinched-down piece may get.
+     * The connectors set the size of the pieces between them (founder, Nov 16): a piece grows to the width of its widest
+     * connector, so the run never narrows at a piece; the founder's pinch multiplies that.
      * Where one width meets another it changes gradually over at least half a metre, never in a sudden funnel.
      */
     public static final float SPRINT = 0.26f, CLASSIC = 0.16f, SINGLE = 0.08f;
@@ -34,6 +37,9 @@ public class Route {
         public final boolean onWall;
         /** Size (founder: pinch to size): the piece grows or shrinks evenly, keeping its shape; 0.5 to 2.5. */
         public float scale = 1f;
+        /** Set by the route: how much bigger the piece must be to match its widest connector (1 = classic width). */
+        public float auto = 1f;
+        public float size() { return scale * auto; }
         public Placed(Piece piece, float x, float y, float z, float yaw, boolean onWall) {
             this.piece = piece; this.x = x; this.y = y; this.z = z; this.yaw = yaw; this.onWall = onWall;
         }
@@ -45,7 +51,7 @@ public class Route {
         /** A point of the piece's own frame, in the room. */
         public float[] world(float[] l) {
             float[] f = fwd(), r = right();
-            float a = l[0] * scale, b = l[1] * scale, c = l[2] * scale;
+            float k = size(), a = l[0] * k, b = l[1] * k, c = l[2] * k;
             return new float[]{x + a * r[0] + c * f[0], y + b, z + a * r[2] + c * f[2]};
         }
     }
@@ -70,7 +76,21 @@ public class Route {
 
     public Route(List<Placed> placed) {
         this.pieces = order(placed);
+        for (Placed p : pieces) p.auto = 1f;
         build();
+        // the connectors set the pieces' size: each piece grows to its widest connector, then the route is laid again
+        // (a bigger piece can change a connector, so repeat until nothing grows; pieces only ever grow, so it settles)
+        for (int pass = 0; pass < 4; pass++) {
+            boolean changed = false;
+            for (int i = 0; i < pieces.size(); i++) {
+                float w = CLASSIC;
+                for (Connector c : connectors) if (c.from == i || c.to == i) w = Math.max(w, c.width);
+                float a = w / CLASSIC;
+                if (a > pieces.get(i).auto + 1e-3f) { pieces.get(i).auto = a; changed = true; }
+            }
+            if (!changed) break;
+            connectors.clear(); problems.clear(); pts.clear(); segs.clear(); owners.clear(); widths.clear(); finishMarker = -1; build();
+        }
     }
 
     /** The start barrel first and the finish bell last; everything else in the order placed. */
@@ -112,7 +132,7 @@ public class Route {
                     connect(kindFor(prev.piece, e, s0), i - 1, i, e, eDir, s0, sDir);
                 }
             }
-            float pw = Math.max(SINGLE, Math.min(SPRINT, CLASSIC * pc.scale));
+            float pw = Math.max(SINGLE, CLASSIC * pc.size());
             for (int k = (i > 0 ? 1 : 0); k < local.size(); k++) add(pc.world(local.get(k)), Seg.PIECE, i, pw);
             if (pc.piece == Piece.FINISH) {
                 // the finish line is the middle of the bell's piece
@@ -194,7 +214,7 @@ public class Route {
         switch (kind) {
             case RAIL: return d > 1.2f && dy < 0.3f * d ? SPRINT : CLASSIC;
             case FLIGHT: case PARACHUTE: return SPRINT;
-            case FALLS: return SINGLE;
+            case FALLS: return CLASSIC;
             default: return CLASSIC;
         }
     }
