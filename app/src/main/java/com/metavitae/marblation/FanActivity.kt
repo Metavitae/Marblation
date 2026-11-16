@@ -113,7 +113,7 @@ class FanActivity : Activity(), GLSurfaceView.Renderer {
                 val seed = p[2].toLongOrNull() ?: return
                 val field = Marble.field(seed)
                 p.getOrNull(4)?.split(',')?.forEach { kv -> val a = kv.split(':'); val id = a.getOrNull(0)?.toIntOrNull(); if (id != null && id in 0..9 && (a.getOrNull(1) ?: "").isNotEmpty()) field[id].fanName = a[1] }
-                val rc = Race(Route(Route.decode(p[3])), field, seed)
+                val rc = Race(Route(Route.decode(p[3]), p.getOrNull(5) == "1", p.getOrNull(6)?.toIntOrNull() ?: 1), field, seed)
                 race = rc; clockAt = System.currentTimeMillis(); clockT = 0f
                 picker.visibility = View.GONE; place.visibility = View.VISIBLE
                 status.text = if (es) "¡Arrancan!" else "They're off!"

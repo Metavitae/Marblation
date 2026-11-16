@@ -134,7 +134,9 @@ class Talk(ctx: Context, private val es: Boolean, private val spicy: Boolean) : 
                 Race.Ev.LAST_COMEBACK -> seq(bank.comeback, true)
                 Race.Ev.WONKY_LINE -> seq(bank.wonky, false)
                 Race.Ev.MUGS -> seq(bank.mugs, true)
-                Race.Ev.LAST_STRETCH -> { seq(bank.lastOrders, true); onRitual?.invoke("last") }
+                Race.Ev.LAP -> if (e.b == e.c) { say(Lines.Who.WALT, if (es) "¡Última vuelta!" else "Last lap!", true); say(Lines.Who.CHUY, bank.lastOrders.last().text); onRitual?.invoke("last") }
+                    else say(Lines.Who.WALT, if (es) "¡Vuelta ${e.b} de ${e.c}! ${nm(e.a)} va al frente." else "Lap ${e.b} of ${e.c}! ${nm(e.a)} leads.", true)
+                Race.Ev.LAST_STRETCH -> if (!(r.route.loop && r.route.laps > 1)) { seq(bank.lastOrders, true); onRitual?.invoke("last") }
                 Race.Ev.PHOTO_FINISH -> say(Lines.Who.MAC, fill(bank.photo, places, mapOf("a" to nm(e.a), "b" to nm(e.b))), urgent = true)
                 Race.Ev.FINISH -> finishLines(r)
                 Race.Ev.QUIET -> {

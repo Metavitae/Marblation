@@ -56,7 +56,7 @@ class LabActivity : Activity() {
                 line("Offline English voices: $en", en > 0)
                 line("Offline Spanish voices: $es", es > 0)
                 val mx = tts?.isLanguageAvailable(Locale("es", "MX")) ?: -2
-                line("Mexican Spanish: " + if (mx >= 0) "available" else "not on this phone (another Spanish voice is used)", mx >= 0)
+                line("Mexican Spanish: " + if (mx >= 1) "available" else "not on this phone (another Spanish voice is used)", mx >= 1)
                 Diary.note(this, "LAB voices en $en es $es esMX $mx")
             }
         }

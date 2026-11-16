@@ -60,6 +60,11 @@ class BuildActivity : Activity(), GLSurfaceView.Renderer {
     private var replacing = -1
     private var yawNudge = 0f; private var heightNudge = 0f; private var scaleNudge = 1f
     private var raceAnywayUntil = 0L
+    // a loop (founder, Nov 16): the last piece connects back to the start line, and the race runs laps
+    private var loop = false; private var laps = 1
+    private lateinit var loopBtn: TextView; private lateinit var lapRow: LinearLayout
+    private val lapChips = ArrayList<TextView>()
+    private fun hasStart() = spots.any { it.placed.piece == Piece.START }
     private lateinit var keepBtn: TextView; private lateinit var removeBtn: TextView; private lateinit var cancelBtn: TextView
 
     private lateinit var gl: GLSurfaceView
@@ -151,7 +156,11 @@ class BuildActivity : Activity(), GLSurfaceView.Renderer {
             Piece.WATERFALL to 0xFF20C7E0.toInt(), Piece.ORBIT to 0xFFF2C230.toInt(), Piece.MAGIC to 0xFFFF5FA2.toInt(), Piece.FINISH to 0xFFC0C6CC.toInt())
         for ((p, col) in order) {
             val mb = MarbleButton(this, p.family, col, wonky = p == Piece.MAGIC)
-            mb.setOnClickListener { choose(p) }
+            mb.setOnClickListener {
+                // the start line is always set first (founder)
+                if (!hasStart() && p != Piece.START && replacing < 0) { choose(Piece.START); say(if (es) "WALT  Primero la línea de salida: el barril." else "WALT  The start line goes first: the barrel."); music.tick() }
+                else choose(p)
+            }
             familyButtons[p] = mb
             fams.addView(mb, LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply { marginEnd = Look.dpi(this@BuildActivity, 4f) })
         }
@@ -159,6 +168,15 @@ class BuildActivity : Activity(), GLSurfaceView.Renderer {
         testBtn = Look.button(this, "Test roll") { testRoll() }
         setBtn = Look.button(this, "Set it", main = true) { setRequest = true }
         raceBtn = Look.button(this, "Race!") { startRace() }
+        loopBtn = Look.button(this, "⟲ Connect to start") { toggleLoop() }.apply { textSize = 14f; minHeight = Look.dpi(context, 44f) }
+        lapRow = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL; visibility = View.GONE }
+        for (n in 1..3) {
+            val chip = Look.button(this, if (n == 1) "1 lap" else "$n laps") { laps = n; routeDirty = true; paintLaps(); refreshCounter(); music.tick() }.apply { textSize = 14f; minHeight = Look.dpi(context, 44f) }
+            lapChips += chip
+            lapRow.addView(chip, LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f).apply { if (n > 1) marginStart = Look.dpi(this@BuildActivity, 8f) })
+        }
+        tray.addView(loopBtn, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply { topMargin = Look.dpi(this@BuildActivity, 12f) })
+        tray.addView(lapRow, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply { topMargin = Look.dpi(this@BuildActivity, 8f) })
         tray.addView(Look.row(this, 12f, testBtn, setBtn, raceBtn), lp(top = 16f))
         root.addView(tray, FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT, Gravity.BOTTOM))
 
@@ -167,6 +185,7 @@ class BuildActivity : Activity(), GLSurfaceView.Renderer {
 
         setContentView(root)
         choose(Piece.START)
+        paintLaps()
         refreshCounter()
         if (!Prefs.tutorialSeen(this)) ui.postDelayed({ Tutorial.show(this, root) }, 600)
     }
@@ -194,10 +213,25 @@ class BuildActivity : Activity(), GLSurfaceView.Renderer {
     private fun sizeNote() = if (kotlin.math.abs(scaleNudge - 1f) > 0.04f) "  ·  size ×%.1f".format(scaleNudge) else ""
 
     /** The next kind of piece nobody has used yet, so a first track gets some variety (founder used only motors at first). */
+    /** "Connect to start": the last piece joins back to the start line; tap again to open the track. */
+    private fun toggleLoop() {
+        if (!loop && (!hasStart() || spots.size < 3)) { say(if (es) "WALT  Pon al menos dos piezas después de la salida y luego conéctala." else "WALT  Place at least two pieces after the start, then connect it."); return }
+        loop = !loop; routeDirty = true
+        Diary.note(this, if (loop) "LOOP on: last piece ${spots.size} ${spots.last().placed.piece} connects to the start, $laps lap(s)" else "LOOP off")
+        say(if (loop) (if (es) "CHUY  ¡Ya da la vuelta! ¿Cuántas vueltas?" else "CHUY  It goes all the way round! How many laps?") else (if (es) "WALT  La pista ya no regresa a la salida." else "WALT  The track no longer comes back to the start."))
+        music.set(); paintLaps(); refreshCounter()
+    }
+    private fun paintLaps() {
+        loopBtn.text = if (loop) (if (es) "⟲ Conectada a la salida · toca para abrir" else "⟲ Connected to the start · tap to open") else (if (es) "⟲ Conectar a la salida" else "⟲ Connect to start")
+        loopBtn.background = if (loop) Look.glass(this, 18f, 0x40FF3D7F, Look.HOT) else Look.glass(this, 18f)
+        lapRow.visibility = if (loop) View.VISIBLE else View.GONE
+        lapChips.forEachIndexed { i, c -> c.background = if (i + 1 == laps) Look.glass(this, 18f, 0x407FF3FF, Look.GHOST) else Look.glass(this, 18f) }
+    }
+
     private fun nextFamily(): Piece {
         val used = spots.map { it.placed.piece }.toSet()
         return listOf(Piece.MOTOR, Piece.LAUNCHER, Piece.WATERFALL, Piece.ORBIT, Piece.MAGIC, Piece.PORTAL_IN).firstOrNull { it !in used }
-            ?: if (Piece.FINISH !in used) Piece.FINISH else family
+            ?: if (Piece.FINISH !in used && !loop) Piece.FINISH else family
     }
 
     private fun keepSelected() {
@@ -228,6 +262,8 @@ class BuildActivity : Activity(), GLSurfaceView.Renderer {
         val slipped = spots.count { it.drifted }
         counter.text = "${spots.size} pieces · route %.1f m".format(len) + (if (slipped > 0) " · $slipped blinking" else "") + (if (fanPicks.isNotEmpty()) " · ${fanPicks.size} fan pick" else "")
         val ready = r?.ready() == true
+        if (::loopBtn.isInitialized) loopBtn.alpha = if (loop || (hasStart() && spots.size >= 3)) 1f else 0.45f
+        if (loop) counter.text = counter.text.toString() + " · loop · $laps lap" + (if (laps > 1) "s" else "")
         raceBtn.alpha = if (ready) 1f else 0.45f
         testBtn.alpha = if ((r?.px?.size ?: 0) > 2) 1f else 0.45f
     }
@@ -457,7 +493,7 @@ class BuildActivity : Activity(), GLSurfaceView.Renderer {
 
     private fun rebuildRoute() {
         val list = spots.map { it.placed }
-        route = if (list.isEmpty()) null else Route(list)
+        route = if (list.isEmpty()) null else Route(list, loop, laps)
         ui.post {
             refreshCounter()
             route?.problems?.firstOrNull { it.contains("apart") }?.let { say("WALT  $it") }
@@ -484,7 +520,7 @@ class BuildActivity : Activity(), GLSurfaceView.Renderer {
         replacing = -1
         val seed = System.currentTimeMillis()
         val placedNow = spots.map { it.placed }
-        val rt = Route(placedNow)
+        val rt = Route(placedNow, loop, laps)
         val field = Marble.field(seed)
         for ((id, n) in fanPicks) if (n.isNotEmpty()) field[id].fanName = n
         race = Race(rt, field, seed)
@@ -503,8 +539,8 @@ class BuildActivity : Activity(), GLSurfaceView.Renderer {
         if (Prefs.music(this)) music.startTune()
         music.barrel()
         val picks = fanPicks.entries.joinToString(",") { "${it.key}:${it.value}" }
-        link.broadcast("RACE", "$seed", Route.encode(placedNow), picks)
-        Diary.note(this, "RACE seed $seed · ${rt.pieces.size} pieces · %.1f m · %.0f s · order ${race!!.order.joinToString(" ")}".format(rt.length, race!!.duration))
+        link.broadcast("RACE", "$seed", Route.encode(placedNow), picks, if (loop) "1" else "0", "$laps")
+        Diary.note(this, "RACE seed $seed · " + (if (loop) "loop $laps lap(s) · " else "") + "${rt.pieces.size} pieces · %.1f m · %.0f s · order ${race!!.order.joinToString(" ")}".format(rt.length, race!!.duration))
     }
 
     private var lastClock = 0L
