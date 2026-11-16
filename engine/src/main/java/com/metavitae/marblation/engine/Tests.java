@@ -147,6 +147,25 @@ public class Tests {
         check("a 60 m bar full of motors still races to the end", bigR.ready() && bigRace.allReached && bigRace.duration <= Race.MAX_SECONDS * 1.25f,
             String.format("%.0f m, %d connectors, %.0f s, problems %s", bigR.length, bigR.connectors.size(), bigRace.duration, bigR.problems));
 
+        // loops (founder, Nov 16): start line first, the last piece joins back to it, several laps
+        List<Route.Placed> ring = new ArrayList<>(bar(7)); ring.removeIf(pl -> pl.piece == Piece.FINISH);
+        Route lp = new Route(ring, true, 3); Race lr = new Race(lp, Marble.field(7), 7);
+        int laps = 0; for (Race.Event e : lr.events) if (e.type == Race.Ev.LAP) laps++;
+        float[] endP = lp.at(lp.length - 0.001f, 0), startP = lp.at(0.001f, 0);
+        float gapAtJoin = (float) Math.sqrt(Math.pow(endP[0] - startP[0], 2) + Math.pow(endP[1] - startP[1], 2) + Math.pow(endP[2] - startP[2], 2));
+        check("a loop needs no bell and is ready to race", lp.ready() && Route.decode(Route.encode(ring)).size() == ring.size(), lp.problems.toString());
+        check("the last connector joins the start line: no gap where the lap comes round", gapAtJoin < 0.05f, String.format("%.3f m", gapAtJoin));
+        check("three laps: the leader starts lap 2 and lap 3, all ten finish", laps == 2 && lr.allReached, laps + " new laps, " + String.format("%.0f s", lr.duration));
+        check("three laps stay short enough for a bar", lr.duration <= Race.maxSeconds(lp) * 1.25f, String.format("%.0f s of %.0f", lr.duration, Race.maxSeconds(lp)));
+        boolean smooth = true;
+        for (int f = 1; f < lr.frames.size(); f++) for (int k = 0; k < 10; k++) {
+            float[] a1 = lp.at(lr.frames.get(f - 1)[k], 0), b1 = lp.at(lr.frames.get(f)[k], 0);
+            if (Math.abs(a1[0] - b1[0]) + Math.abs(a1[1] - b1[1]) + Math.abs(a1[2] - b1[2]) > 0.35f && lp.seg[Math.min(lp.index(lr.frames.get(f)[k]) + 1, lp.seg.length - 1)] != Route.Seg.TRANSIT && lp.seg[Math.min(lp.index(lr.frames.get(f - 1)[k]) + 1, lp.seg.length - 1)] != Route.Seg.TRANSIT) smooth = false;
+        }
+        check("marbles never jump when a lap comes round", smooth, "");
+        List<Route.Placed> tiny = new ArrayList<>(); tiny.add(new Route.Placed(Piece.START, 0, 1, 0, 0, false));
+        check("a loop with no pieces yet says so", !new Route(tiny, true, 2).ready(), new Route(tiny, true, 2).problems.toString());
+
         // 5. far apart, walls, missing pieces, sending the route to the fan's phone
         List<Route.Placed> far = new ArrayList<>();
         far.add(new Route.Placed(Piece.START, 0, 1, 0, 0, false));

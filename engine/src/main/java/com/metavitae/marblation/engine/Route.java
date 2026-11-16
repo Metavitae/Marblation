@@ -73,8 +73,19 @@ public class Route {
     /** Which piece (for PIECE points) or connector (otherwise) a point belongs to. */
     public int[] owner = new int[0];
     public float finishS, length;
+    /**
+     * A loop (founder, Nov 16): the start line is set first, and "Connect to start" joins the last piece back to it,
+     * so the race can run several laps. The start line is then also the finish line; no bell is needed.
+     */
+    public final boolean loop;
+    public final int laps;
+    /** Where the start line is along the path, and where the race ends (finish + a short run-out). */
+    public float startLineS, raceEnd;
 
-    public Route(List<Placed> placed) {
+    public Route(List<Placed> placed) { this(placed, false, 1); }
+
+    public Route(List<Placed> placed, boolean loop, int laps) {
+        this.loop = loop; this.laps = loop ? Math.max(1, Math.min(5, laps)) : 1;
         this.pieces = order(placed);
         for (Placed p : pieces) p.auto = 1f;
         build();
@@ -102,7 +113,7 @@ public class Route {
         return out;
     }
 
-    public boolean ready() { return problems.isEmpty() && !pieces.isEmpty() && pieces.get(0).piece == Piece.START && pieces.get(pieces.size() - 1).piece == Piece.FINISH; }
+    public boolean ready() { return problems.isEmpty() && !pieces.isEmpty() && pieces.get(0).piece == Piece.START && (loop || pieces.get(pieces.size() - 1).piece == Piece.FINISH); }
 
     private final List<float[]> pts = new ArrayList<>();
     private final List<Seg> segs = new ArrayList<>();
@@ -116,7 +127,8 @@ public class Route {
         boolean hasStart = false, hasFinish = false;
         for (Placed p : pieces) { if (p.piece == Piece.START) hasStart = true; if (p.piece == Piece.FINISH) hasFinish = true; }
         if (!hasStart) problems.add("Place the Barrel Start");
-        if (!hasFinish) problems.add("Place the Last Orders Bell");
+        if (!hasFinish && !loop) problems.add("Place the Last Orders Bell, or connect the last piece to the start");
+        if (loop && pieces.size() < 3) problems.add("Place at least two pieces before connecting back to the start");
         for (int i = 0; i < pieces.size(); i++) {
             Placed pc = pieces.get(i);
             List<float[]> local = pc.piece.path();
@@ -139,6 +151,17 @@ public class Route {
                 finishMarker = pts.size() - local.size() / 2 - 1;
             }
         }
+        // the loop: one more connector, from the last piece back to the start line's barrel
+        if (loop && hasStart && pieces.size() >= 2) {
+            Placed st = pieces.get(0), prev = pieces.get(pieces.size() - 1);
+            List<float[]> sl = st.piece.path();
+            float[] e = last(), eDir = lastDir();
+            float[] s0 = st.world(sl.get(0)), sDir = norm(sub(st.world(sl.get(1)), s0));
+            float d = dist(e, s0);
+            if (d > MAX_GAP) problems.add(String.format("%s and the start are %.1f m apart: put a piece in between", prev.piece.title, d));
+            connect(kindFor(prev.piece, e, s0), pieces.size() - 1, 0, e, eDir, s0, sDir);
+            add(s0, kindFor(prev.piece, e, s0), connectors.size() - 1, connectors.isEmpty() ? CLASSIC : connectors.get(connectors.size() - 1).width);
+        }
         int n = pts.size();
         px = new float[n]; py = new float[n]; pz = new float[n]; ps = new float[n]; seg = new Seg[n]; owner = new int[n]; wd = new float[n];
         float s = 0;
@@ -152,8 +175,17 @@ public class Route {
         for (int i = 1; i < n; i++) wd[i] = Math.min(wd[i], wd[i - 1] + rate * (ps[i] - ps[i - 1]));
         for (int i = n - 2; i >= 0; i--) wd[i] = Math.min(wd[i], wd[i + 1] + rate * (ps[i + 1] - ps[i]));
         length = s;
-        finishS = finishMarker >= 0 && finishMarker < n ? ps[finishMarker] : s;
+        // the start line: where the barrel's run begins to slope out (3/8 along the start piece)
+        int startPts = 0; while (startPts < n && seg[startPts] == Seg.PIECE && owner[startPts] == 0) startPts++;
+        startLineS = startPts > 1 ? 0.375f * ps[startPts - 1] : 0;
+        if (loop) { finishS = startLineS + laps * length; raceEnd = finishS + 1.0f; }
+        else { finishS = finishMarker >= 0 && finishMarker < n ? ps[finishMarker] : s; raceEnd = length; }
     }
+
+    /** On a loop, a distance past the end comes round again from the start. */
+    public float wrap(float s) { return loop && length > 0 && s >= length ? s % length : s; }
+    /** Which lap a distance is on (1 = the first). */
+    public int lapOf(float s) { return loop && length > 0 ? Math.min(laps, (int) Math.floor(Math.max(0, s - startLineS) / length) + 1) : 1; }
     private int finishMarker = -1;
     /** A portal's trip inside the walls counts as this many metres of travel (the marble is hidden meanwhile). */
     public static final float TRANSIT_LEN = 0.7f;
@@ -221,6 +253,7 @@ public class Route {
 
     /** Half the run's width at distance s. */
     public float halfWidth(float s) {
+        s = wrap(s);
         int i = index(s), j = Math.min(i + 1, ps.length - 1);
         float span = ps[j] - ps[i], t = span > 1e-6f ? (s - ps[i]) / span : 0;
         return (wd[i] + (wd[j] - wd[i]) * t) / 2;
@@ -232,6 +265,7 @@ public class Route {
 
     /** Where a marble is at distance s along the path, shifted sideways by lane (metres from the middle). */
     public float[] at(float s, float lane) {
+        s = wrap(s);
         int i = index(s);
         int j = Math.min(i + 1, ps.length - 1);
         float span = ps[j] - ps[i];
@@ -246,6 +280,7 @@ public class Route {
     /** The path point at or just before s (binary search). */
     public int index(float s) {
         if (ps.length == 0) return 0;
+        s = wrap(s);
         int lo = 0, hi = ps.length - 1;
         if (s <= 0) return 0;
         if (s >= ps[hi]) return hi;
@@ -255,6 +290,7 @@ public class Route {
 
     /** Slope (rise per metre of path) at s. */
     public float slope(float s) {
+        s = wrap(s);
         int i = index(s), j = Math.min(i + 1, ps.length - 1);
         float span = ps[j] - ps[i];
         return span > 1e-6f && seg[j] != Seg.TRANSIT ? (py[j] - py[i]) / span : 0;

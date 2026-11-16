@@ -15,7 +15,7 @@ public class Race {
     /** Most races last at most this long; very long routes run faster to fit. */
     public static final float MAX_SECONDS = 150f;
 
-    public enum Ev { START, LEAD_CHANGE, CLIMB, PORTAL_IN, PORTAL_OUT, LAUNCH, SPLASH, TIGHT_PACK, RUNAWAY, LAST_COMEBACK, WONKY_LINE, MUGS, LAST_STRETCH, PHOTO_FINISH, FINISH, QUIET }
+    public enum Ev { LAP, START, LEAD_CHANGE, CLIMB, PORTAL_IN, PORTAL_OUT, LAUNCH, SPLASH, TIGHT_PACK, RUNAWAY, LAST_COMEBACK, WONKY_LINE, MUGS, LAST_STRETCH, PHOTO_FINISH, FINISH, QUIET }
 
     public static class Event {
         public final float t; public final Ev type; public final int a, b, c;
@@ -41,12 +41,16 @@ public class Race {
 
     public Race(Route route, Marble[] marbles, long seed) {
         this.route = route; this.marbles = marbles; this.seed = seed;
-        float est = route.length / (0.6f * CALM);
-        pace = est > MAX_SECONDS ? est / MAX_SECONDS : 1f;
+        float most = maxSeconds(route);
+        float est = route.finishS / (0.6f * CALM);
+        pace = est > most ? est / most : 1f;
         run();
         // slow pieces (many lifts) can still make it too long: run it again a little faster, the same race otherwise
-        if (duration > MAX_SECONDS) { pace *= duration / MAX_SECONDS * 1.03f; frames.clear(); lanes.clear(); events.clear(); run(); }
+        if (duration > most) { pace *= duration / most * 1.03f; frames.clear(); lanes.clear(); events.clear(); run(); }
     }
+
+    /** A longest race allowed: 2.5 min, plus 45 s for each lap after the first. */
+    public static float maxSeconds(Route r) { return MAX_SECONDS + 45f * (r.laps - 1); }
 
     private float targetSpeed(Marble m, float s, Random r, float wob) {
         int i = route.index(s);
@@ -102,13 +106,13 @@ public class Race {
         int[] prevOrder = place(s, done);
         int[] placeAt = new int[N]; for (int i = 0; i < N; i++) placeAt[i] = rank(prevOrder, i);
         float[][] hist = new float[N][];
-        float lastWonky = -99, lastPack = -99, lastRunaway = -99, lastQuiet = 0, lastEvent = 0; boolean stretch = false;
+        int lapNow = 1; float lastWonky = -99, lastPack = -99, lastRunaway = -99, lastQuiet = 0, lastEvent = 0; boolean stretch = false;
         int wasLast = prevOrder[N - 1];
         events.add(new Event(0, Ev.START, -1, -1, -1));
-        float limit = MAX_SECONDS * 1.6f;
+        float limit = maxSeconds(route) * 1.6f;
         while (t < limit) {
             for (int i = 0; i < N; i++) {
-                if (done[i] && s[i] >= route.length - 0.01f) { v[i] = 0; continue; }
+                if (done[i] && s[i] >= route.raceEnd - 0.01f) { v[i] = 0; continue; }
                 Marble m = marbles[i];
                 wobT[i] -= dt;
                 if (wobT[i] <= 0) { wob[i] = 0.85f + 0.3f * r.nextFloat(); wobT[i] = 0.4f + 0.4f * r.nextFloat(); }
@@ -141,7 +145,7 @@ public class Race {
                 lane[i] += (laneGoal[i] - lane[i]) * Math.min(1f, dt * 1.5f);
                 lane[i] = Math.max(-room, Math.min(room, lane[i]));
                 float before = s[i];
-                s[i] = Math.min(route.length, s[i] + v[i] * dt);
+                s[i] = Math.min(route.raceEnd, s[i] + v[i] * dt);
                 // event triggers along the path
                 Route.Seg was = segAt(before), now = segAt(s[i]);
                 if (was != Route.Seg.TRANSIT && now == Route.Seg.TRANSIT) { events.add(new Event(t, Ev.PORTAL_IN, i, -1, -1)); lastEvent = t; }
@@ -173,11 +177,13 @@ public class Race {
                 if (best >= 5 && t > 5f) { events.add(new Event(t, Ev.TIGHT_PACK, best, -1, -1)); lastPack = t; lastEvent = t; }
             }
             if (t - lastRunaway > 20f && finishedCount == 0 && s[ord[0]] - s[ord[1]] > 1.0f) { events.add(new Event(t, Ev.RUNAWAY, ord[0], -1, -1)); lastRunaway = t; lastEvent = t; }
-            if (!stretch && s[ord[0]] > route.finishS * 0.85f) { stretch = true; events.add(new Event(t, Ev.LAST_STRETCH, ord[0], -1, -1)); }
+            // a new lap for the leader (loops only)
+            if (route.loop && route.lapOf(s[ord[0]]) > lapNow && finishedCount == 0) { lapNow = route.lapOf(s[ord[0]]); events.add(new Event(t, Ev.LAP, ord[0], lapNow, route.laps)); lastEvent = t; }
+            if (!stretch && s[ord[0]] > route.finishS - 0.15f * Math.min(route.length, route.finishS)) { stretch = true; events.add(new Event(t, Ev.LAST_STRETCH, ord[0], -1, -1)); }
             if (t - lastEvent > 7f && t - lastQuiet > 9f && finishedCount == 0) { events.add(new Event(t, Ev.QUIET, -1, -1, -1)); lastQuiet = t; }
             prevOrder = ord;
             if (rec >= 1f / HZ - 1e-4f) { rec = 0; frames.add(s.clone()); lanes.add(lane.clone()); }
-            if (finishedCount == N) { boolean still = false; for (int i = 0; i < N; i++) if (s[i] < route.length - 0.01f) still = true; if (!still || t > finishTime[order[N - 1]] + 2f) break; }
+            if (finishedCount == N) { boolean still = false; for (int i = 0; i < N; i++) if (s[i] < route.raceEnd - 0.01f) still = true; if (!still || t > finishTime[order[N - 1]] + 2f) break; }
         }
         // anyone who never reached the line still gets a place (always ten, places 1 to 10)
         allReached = finishedCount == N;
