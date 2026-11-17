@@ -9,10 +9,6 @@
   /* "etched" inside the glass: light text with an inner-dark edge */
   #presents{top:46%;font-size:19px;letter-spacing:.42em;font-weight:800;color:#fff;
     text-shadow:0 2px 0 rgba(20,80,140,.55),0 0 14px rgba(255,255,255,.6)}
-  #word{bottom:15%;font-size:clamp(34px,11.5vw,60px);font-weight:900;letter-spacing:.04em;white-space:nowrap}
-  #word span{display:inline-block;-webkit-text-stroke:2px #fff;paint-order:stroke fill;text-shadow:0 3px 0 rgba(90,30,80,.35);
-    transform:translateY(40px) scale(.4);opacity:0;transition:transform .45s cubic-bezier(.3,1.7,.5,1),opacity .2s ease}
-  #word.on span{transform:none;opacity:1}
   #skip{bottom:5%;font-size:12px;letter-spacing:.12em;color:rgba(80,30,70,.75);
     display:inline-block;width:auto;left:50%;right:auto;transform:translateX(-50%);padding:7px 14px;border-radius:14px;
     background:linear-gradient(135deg,rgba(255,255,255,.55),rgba(255,255,255,.3));border:1px solid rgba(255,255,255,.8);box-shadow:inset 0 1px 0 rgba(255,255,255,.25)}
@@ -22,7 +18,6 @@
 <body><div id="all">
 <div id="glassveil"></div>
 <div id="presents" class="t">KITHE PRESENTS</div>
-<div id="word" class="t">MARBLATION</div>
 <div id="skip" class="t">tap to skip</div>
 </div>
 <script src="three.min.js"></script>
@@ -34,11 +29,9 @@
 const Q = new URLSearchParams(location.search);
 const ES = Q.get('es') === '1', MUTE = Q.get('mute') === '1', CALM = Q.get('calm') === '1';
 const AT = Q.has('at') ? parseFloat(Q.get('at')) : (CALM ? 9.6 : -1);   // tests freeze the clock; calm mode shows the still logo      // tests: freeze the clock at this second
-const wordEl = document.getElementById('word');
-wordEl.innerHTML = 'MARBLATION'.split('').map((ch, i) => `<span style="color:${['#ff3d7f','#ffb020','#22c7d6','#4fd63e','#9b6cff','#ff7a3d','#f0c400','#3d8bff','#ff4fc3','#ff3d7f'][i]};transition-delay:${i * 45}ms">${ch}</span>`).join('');
 if (ES) { document.getElementById('presents').textContent = 'KITHE PRESENTA'; document.getElementById('skip').textContent = 'toca para saltar'; }
 const B = window.Kithe || { clink(){}, done(){}, skip(){}, stats(){} };
-const END = 12.0;
+const END = 12.4;
 const D = 0.8;   // founder 2026-11-16: the word MARBLATION must be readable: the ten hold still 0.8 s longer
 
 const renderer = new THREE.WebGLRenderer({ antialias: true });
@@ -122,10 +115,10 @@ const heroTwin = new THREE.Mesh(ballGeo, new THREE.MeshBasicMaterial({ color: '#
 const WORD = 'MARBLATION';
 const COLS = ['#ff3d7f', '#ffb020', '#3df2ff', '#7cff6b', '#b98cff', '#ff7a3d', '#ffe14d', '#4da6ff', '#ff5fd1', '#e9eef3'];
 function letterTex(ch) { const c = document.createElement('canvas'); c.width = c.height = 256; const x = c.getContext('2d'); x.font = '900 200px system-ui,Roboto,sans-serif'; x.textAlign = 'center'; x.textBaseline = 'middle'; x.lineJoin = 'round'; x.lineWidth = 26; x.strokeStyle = 'rgba(40,10,50,.85)'; x.strokeText(ch, 128, 140); x.fillStyle = '#fff'; x.fillText(ch, 128, 140); const t = new THREE.CanvasTexture(c); t.encoding = THREE.sRGBEncoding; return t; }
-// two rows, so each marble is about twice as big as one row of ten could be: MARB on top, LATION below
-const ROW = i => i < 4 ? 0 : 1, COL = i => i < 4 ? i - 1.5 : i - 6.5;
+// one row across the whole screen (founder 2026-11-16: "one row crossing across, no two rows"), edge to edge
+const COL = i => i - 4.5;
 const ten = [], tenTwins = [];
-const SPACING = Math.min(0.62, 1.9 * HW_OUT / 6), rSmall = SPACING / 2.12;
+const SPACING = Math.min(0.42, 1.97 * HW_OUT / 10), rSmall = SPACING / 2.06;
 for (let i = 0; i < 10; i++) {
   const g = new THREE.Group();
   const ball = new THREE.Mesh(ballGeo, new THREE.MeshPhongMaterial({ color: COLS[i], specular: '#ffffff', shininess: 110, emissive: COLS[i], emissiveIntensity: 0.12, envMap: ENV.bar, reflectivity: 0.22, combine: THREE.MixOperation }));
@@ -170,6 +163,37 @@ const confGeo = new THREE.BufferGeometry(); confGeo.setAttribute('position', new
 const confetti = new THREE.Points(confGeo, new THREE.PointsMaterial({ size: 0.075, vertexColors: true, fog: false })); confetti.visible = false; scene.add(confetti);
 const CONF_AT = 8.25 + D;
 
+/* ---------- the opening tune (founder 2026-11-16: "there's no music"): real recorded instruments played by the app
+   (trumpet, piano, upright bass, harp, strings, drums; CC0), in C major to match the clinks. A harp rolls in with the
+   marble, strings hold under KITHE PRESENTS, the bass walks under the four worlds, a snare roll and a crash at the
+   split, then a bouncy galop at 150 bpm while the ten race and the coaster grows; a crash and a last chord at the end. ---------- */
+const TUNE = [];
+const N = (t, i, m, v) => TUNE.push([t, i, m, v]);
+[60, 64, 67, 72, 76, 79].forEach((m, k) => N(0.8 + k * 0.28, 'harp', m, 0.5));
+[55, 60, 64, 67].forEach(m => N(2.7, 'strings', m, 0.28)); N(2.7, 'triangle', 0, 0.35);
+[[4.35, 36], [4.85, 40], [5.35, 43], [5.85, 48]].forEach(([t, m]) => { N(t, 'upbass', m, 0.7); N(t, 'shaker', 0, 0.3); });
+N(5.55, 'roll', 0, 0.45); N(6.2, 'crash', 0, 0.5); N(6.2, 'kick', 0, 0.7);
+{ const S0 = 6.4, E8 = 0.2;   // eighth notes at 150 bpm
+  const mel = [67, 72, 76, 79, 76, 72, 76, 79,  81, 79, 77, 76, 74, 76, 77, 74,  76, 79, 84, 79, 81, 79, 76, 72,  74, 77, 71, 74, 72, -1, -1, -1];
+  mel.forEach((m, k) => { if (m > 0) N(S0 + k * E8, 'trumpet', m, k === 28 ? 0.75 : 0.55); });
+  const bass = [36, 43, 36, 43,  41, 48, 43, 38,  36, 43, 45, 40,  43, 38, 36, -1];
+  const chord = [[60, 64, 67], [60, 64, 67], [60, 65, 69], [59, 62, 67], [60, 64, 67], [57, 60, 64], [59, 62, 67], [60, 64, 67]];
+  for (let b = 0; b < 16; b++) {
+    const tb = S0 + b * 2 * E8;
+    if (bass[b] > 0) N(tb, 'upbass', bass[b], 0.75);
+    if (b < 15) chord[b >> 1].forEach(m => N(tb + E8, 'piano', m, 0.3));   // oom-pah: bass on the beat, piano after
+    if (b < 15) { N(tb, b % 2 ? 'snare' : 'kick', 0, b % 2 ? 0.45 : 0.6); N(tb + E8, 'tamb', 0, 0.28); }
+  }
+  const tEnd = S0 + 28 * E8;   // the last C lands with the crash; the chord rings out
+  N(tEnd, 'crash', 0, 0.55); N(tEnd, 'kick', 0, 0.7); [48, 60, 64, 67, 72].forEach(m => N(tEnd, m < 55 ? 'upbass' : 'piano', m, 0.45));
+}
+TUNE.sort((a, b) => a[0] - b[0]);
+let tuneAt = 0;
+function playTune(t) {
+  if (MUTE || AT >= 0 || leaving || !B.note) return;
+  while (tuneAt < TUNE.length && TUNE[tuneAt][0] <= t) { const [, i, m, v] = TUNE[tuneAt++]; try { B.note(i, m, v); } catch (e) { } }
+}
+
 /* ---------- time and sound ---------- */
 const ease = t => t < 0 ? 0 : t > 1 ? 1 : t * t * (3 - 2 * t);
 const seg = (t, a, b) => ease((t - a) / (b - a));
@@ -183,6 +207,7 @@ let last = t0, frames = 0, slow = 0, leaving = false;
 function frame(now) {
   const t = AT >= 0 ? AT : (now - t0) / 1000;
   const dt = Math.min(0.05, (now - last) / 1000); last = now; frames++; if (dt > 0.034) slow++;
+  playTune(t);
   // ---- 0 to 0.9 s: dark; one far glint and a single clink
   const gl = Math.max(0, 1 - Math.abs(t - 0.5) / 0.35);
   glint.material.opacity = gl; glint.scale.setScalar(0.3 + gl * 0.9); glint.visible = gl > 0;
@@ -228,8 +253,8 @@ function frame(now) {
     g.visible = on; tw.visible = on;
     if (!on) continue;
     const sx = hero.position.x, lineX = COL(i) * SPACING;
-    // the bottom row sits on the bar top, the top row hops just above it (a small happy bounce while you read)
-    const restY = ROW(i) === 0 ? rSmall * 3.25 + Math.abs(Math.sin(t * 5 + i)) * rSmall * 0.25 * (1 - go) : rSmall;
+    // a small happy hop runs along the row like a wave while you read
+    const restY = rSmall + Math.abs(Math.sin(t * 5 - i * 0.6)) * rSmall * 0.35 * (1 - go);
     let x = sx + (lineX - sx) * split, y = restY * split + R0 * (1 - split);
     if (i === 0) y += (rSmall - y) * go;
     // the race: each its own pace; the M (i = 0) slows and stops in the middle
@@ -245,7 +270,6 @@ function frame(now) {
   for (const m of coasterMats) m.opacity = grow; mTwin.traverse(o => { if (o.material) o.material.opacity = 0.22 * grow; });
   if (t > 7.75 + D && t < 8.1 + D) { const m0 = ten[0]; m0.scale.set(1 + 2.5 * seg(t, 7.75 + D, 8.05 + D), 1 - 0.8 * seg(t, 7.75 + D, 8.05 + D), 1); } else ten[0].scale.set(1, 1, 1);
   once('M', t, 7.8 + D, () => B.clink(0.75, 0.5));
-  const wordOn = t > 8.25 + D; wordEl.style.opacity = wordOn ? 1 : 0; wordEl.classList.toggle('on', wordOn);
   // confetti pops up from behind the M and floats down
   const ct = t - CONF_AT; confetti.visible = ct > 0;
   if (ct > 0) { for (let i = 0; i < NCONF; i++) { const v = confVel[i], tt = Math.min(ct, 3); confPos[i * 3] = v[0] * tt; confPos[i * 3 + 1] = 0.6 + v[1] * tt - 2.2 * tt * tt + Math.sin(tt * 6 + i) * 0.05; confPos[i * 3 + 2] = v[2] * tt; } confGeo.attributes.position.needsUpdate = true; }
