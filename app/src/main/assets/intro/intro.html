@@ -2,21 +2,22 @@
 <html><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1,user-scalable=no">
 <title>Kithe presents Marblation</title>
 <style>
-  html,body{margin:0;height:100%;background:#050608;overflow:hidden;font-family:system-ui,-apple-system,"Segoe UI",Roboto,sans-serif;-webkit-user-select:none;user-select:none}
+  html,body{margin:0;height:100%;background:#ffd6e8;overflow:hidden;font-family:system-ui,-apple-system,"Segoe UI",Roboto,sans-serif;-webkit-user-select:none;user-select:none}
   #all{position:fixed;inset:0;transition:opacity .3s ease}
   canvas{display:block;position:absolute;inset:0}
   .t{position:absolute;left:0;right:0;text-align:center;pointer-events:none;opacity:0;transition:opacity .35s ease}
   /* "etched" inside the glass: light text with an inner-dark edge */
-  #presents{top:46%;font-size:19px;letter-spacing:.42em;font-weight:700;color:rgba(235,250,255,.95);
-    text-shadow:0 1px 0 rgba(255,255,255,.35),0 -1px 0 rgba(0,20,40,.55),0 0 14px rgba(150,220,255,.35)}
-  #word{bottom:17%;font-size:clamp(30px,10.5vw,54px);font-weight:800;letter-spacing:.08em;
-    background:linear-gradient(180deg,#ffffff 0%,#dfe7ef 38%,#8d99a6 52%,#f4f7fa 64%,#b9c3cd 100%);-webkit-background-clip:text;background-clip:text;color:transparent;
-    filter:drop-shadow(0 2px 6px rgba(0,0,0,.7))}
-  #skip{bottom:5%;font-size:12px;letter-spacing:.12em;color:rgba(255,255,255,.62);
+  #presents{top:46%;font-size:19px;letter-spacing:.42em;font-weight:800;color:#fff;
+    text-shadow:0 2px 0 rgba(20,80,140,.55),0 0 14px rgba(255,255,255,.6)}
+  #word{bottom:15%;font-size:clamp(34px,11.5vw,60px);font-weight:900;letter-spacing:.04em;white-space:nowrap}
+  #word span{display:inline-block;-webkit-text-stroke:2px #fff;paint-order:stroke fill;text-shadow:0 3px 0 rgba(90,30,80,.35);
+    transform:translateY(40px) scale(.4);opacity:0;transition:transform .45s cubic-bezier(.3,1.7,.5,1),opacity .2s ease}
+  #word.on span{transform:none;opacity:1}
+  #skip{bottom:5%;font-size:12px;letter-spacing:.12em;color:rgba(80,30,70,.75);
     display:inline-block;width:auto;left:50%;right:auto;transform:translateX(-50%);padding:7px 14px;border-radius:14px;
-    background:linear-gradient(135deg,rgba(255,255,255,.16),rgba(255,255,255,.05));border:1px solid rgba(255,255,255,.28);box-shadow:inset 0 1px 0 rgba(255,255,255,.25)}
+    background:linear-gradient(135deg,rgba(255,255,255,.55),rgba(255,255,255,.3));border:1px solid rgba(255,255,255,.8);box-shadow:inset 0 1px 0 rgba(255,255,255,.25)}
   #glassveil{position:absolute;inset:0;pointer-events:none;opacity:0;transition:opacity .4s ease;
-    background:radial-gradient(ellipse at 50% 45%,rgba(160,215,255,.10) 0%,rgba(40,90,140,.35) 55%,rgba(5,10,20,.85) 100%)}
+    background:radial-gradient(ellipse at 50% 45%,rgba(255,255,255,.15) 0%,rgba(120,220,255,.45) 55%,rgba(60,140,220,.85) 100%)}
 </style></head>
 <body><div id="all">
 <div id="glassveil"></div>
@@ -33,9 +34,12 @@
 const Q = new URLSearchParams(location.search);
 const ES = Q.get('es') === '1', MUTE = Q.get('mute') === '1', CALM = Q.get('calm') === '1';
 const AT = Q.has('at') ? parseFloat(Q.get('at')) : (CALM ? 9.6 : -1);   // tests freeze the clock; calm mode shows the still logo      // tests: freeze the clock at this second
+const wordEl = document.getElementById('word');
+wordEl.innerHTML = 'MARBLATION'.split('').map((ch, i) => `<span style="color:${['#ff3d7f','#ffb020','#22c7d6','#4fd63e','#9b6cff','#ff7a3d','#f0c400','#3d8bff','#ff4fc3','#ff3d7f'][i]};transition-delay:${i * 45}ms">${ch}</span>`).join('');
 if (ES) { document.getElementById('presents').textContent = 'KITHE PRESENTA'; document.getElementById('skip').textContent = 'toca para saltar'; }
 const B = window.Kithe || { clink(){}, done(){}, skip(){}, stats(){} };
-const END = 11.2;
+const END = 12.0;
+const D = 0.8;   // founder 2026-11-16: the word MARBLATION must be readable: the ten hold still 0.8 s longer
 
 const renderer = new THREE.WebGLRenderer({ antialias: true });
 renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, 1.75));
@@ -43,8 +47,11 @@ renderer.setSize(innerWidth, innerHeight);
 renderer.outputEncoding = THREE.sRGBEncoding;
 document.getElementById('all').prepend(renderer.domElement);
 const scene = new THREE.Scene();
-scene.background = new THREE.Color('#050608');
-scene.fog = new THREE.Fog('#050608', 4.5, 13);
+// happy and fun, not dark (founder 2026-11-16): a sunny sky-to-candy gradient behind everything, no dark fog
+{ const c = document.createElement('canvas'); c.width = 4; c.height = 256; const x = c.getContext('2d'); const g = x.createLinearGradient(0, 0, 0, 256);
+  g.addColorStop(0, '#5ec8ff'); g.addColorStop(.45, '#a8e6ff'); g.addColorStop(.7, '#ffd36e'); g.addColorStop(1, '#ff8fb8'); x.fillStyle = g; x.fillRect(0, 0, 4, 256);
+  const t = new THREE.CanvasTexture(c); t.encoding = THREE.sRGBEncoding; scene.background = t; }
+scene.fog = new THREE.Fog('#ffc4dc', 9, 26);
 // portrait phones see less width: step the camera back so the marble and the M fit
 const FIT = () => Math.max(1, 0.62 / (innerWidth / innerHeight));
 const halfW = d => d * Math.tan(20 * Math.PI / 180) * (innerWidth / innerHeight);
@@ -60,18 +67,18 @@ function env(paint) {
 function sky(x, w, h, top, mid, low) { const g = x.createLinearGradient(0, 0, 0, h); g.addColorStop(0, top); g.addColorStop(.5, mid); g.addColorStop(1, low); x.fillStyle = g; x.fillRect(0, 0, w, h); }
 function blobs(x, list) { for (const [cx, cy, r, col] of list) { const g = x.createRadialGradient(cx, cy, 0, cx, cy, r); g.addColorStop(0, col); g.addColorStop(1, 'rgba(0,0,0,0)'); x.fillStyle = g; x.fillRect(cx - r, cy - r, r * 2, r * 2); } }
 const ENV = {
-  bar: env((x, w, h) => { sky(x, w, h, '#0b0c10', '#1a1d24', '#050506'); blobs(x, [[60, 40, 34, 'rgba(255,240,220,.9)'], [190, 46, 26, 'rgba(255,230,200,.7)'], [128, 64, 90, 'rgba(90,110,140,.25)']]); }),
-  pub: env((x, w, h) => { sky(x, w, h, '#2a1606', '#7a4514', '#1a0d04'); blobs(x, [[40, 44, 30, 'rgba(255,200,110,.95)'], [130, 40, 24, 'rgba(255,215,140,.9)'], [210, 50, 30, 'rgba(255,170,70,.8)']]); x.fillStyle = 'rgba(60,30,10,.8)'; for (let i = 0; i < 9; i++) x.fillRect(i * 30, 78, 16, 30); }),
-  neon: env((x, w, h) => { sky(x, w, h, '#12021e', '#2b0b3e', '#05010a'); x.lineWidth = 5; x.strokeStyle = '#ff3d9a'; x.beginPath(); x.moveTo(20, 40); x.lineTo(110, 40); x.stroke(); x.strokeStyle = '#3df2ff'; x.beginPath(); x.moveTo(130, 56); x.lineTo(240, 56); x.stroke(); blobs(x, [[60, 40, 40, 'rgba(255,61,154,.6)'], [190, 56, 40, 'rgba(61,242,255,.55)']]); }),
-  factory: env((x, w, h) => { sky(x, w, h, '#0e0f12', '#3a2a1a', '#0a0705'); blobs(x, [[70, 60, 46, 'rgba(255,120,20,.95)'], [180, 40, 26, 'rgba(255,200,90,.8)']]); x.fillStyle = 'rgba(30,32,36,.9)'; for (let i = 0; i < 6; i++) x.fillRect(i * 46, 0, 8, h); }),
-  space: env((x, w, h) => { sky(x, w, h, '#01030c', '#06123a', '#010208'); x.fillStyle = '#fff'; for (let i = 0; i < 160; i++) { const r = Math.random() * 1.2 + .2; x.globalAlpha = Math.random() * .8 + .2; x.fillRect(Math.random() * w, Math.random() * h, r, r); } x.globalAlpha = 1; blobs(x, [[180, 50, 26, 'rgba(120,170,255,.8)'], [70, 70, 40, 'rgba(150,80,255,.35)']]); }),
+  bar: env((x, w, h) => { sky(x, w, h, '#5ec8ff', '#c8f0ff', '#ff9ec4'); blobs(x, [[60, 40, 34, 'rgba(255,255,255,1)'], [190, 46, 26, 'rgba(255,240,180,.9)'], [128, 90, 60, 'rgba(255,120,180,.5)']]); }),
+  pub: env((x, w, h) => { sky(x, w, h, '#ffcf7a', '#ff9a3d', '#c8622a'); blobs(x, [[40, 44, 30, 'rgba(255,200,110,.95)'], [130, 40, 24, 'rgba(255,215,140,.9)'], [210, 50, 30, 'rgba(255,170,70,.8)']]); x.fillStyle = 'rgba(150,70,20,.6)'; for (let i = 0; i < 9; i++) x.fillRect(i * 30, 78, 16, 30); }),
+  neon: env((x, w, h) => { sky(x, w, h, '#ff8fd8', '#b06cff', '#4a2a9a'); x.lineWidth = 5; x.strokeStyle = '#ff3d9a'; x.beginPath(); x.moveTo(20, 40); x.lineTo(110, 40); x.stroke(); x.strokeStyle = '#3df2ff'; x.beginPath(); x.moveTo(130, 56); x.lineTo(240, 56); x.stroke(); blobs(x, [[60, 40, 40, 'rgba(255,61,154,.6)'], [190, 56, 40, 'rgba(61,242,255,.55)']]); }),
+  factory: env((x, w, h) => { sky(x, w, h, '#ffe0a0', '#ff8a3d', '#8a4a2a'); blobs(x, [[70, 60, 46, 'rgba(255,120,20,.95)'], [180, 40, 26, 'rgba(255,200,90,.8)']]); x.fillStyle = 'rgba(90,80,90,.6)'; for (let i = 0; i < 6; i++) x.fillRect(i * 46, 0, 8, h); }),
+  space: env((x, w, h) => { sky(x, w, h, '#5a7aff', '#2a3ac8', '#1a1a6a'); x.fillStyle = '#fff'; for (let i = 0; i < 160; i++) { const r = Math.random() * 1.2 + .2; x.globalAlpha = Math.random() * .8 + .2; x.fillRect(Math.random() * w, Math.random() * h, r, r); } x.globalAlpha = 1; blobs(x, [[180, 50, 26, 'rgba(120,170,255,.8)'], [70, 70, 40, 'rgba(150,80,255,.35)']]); }),
 };
 
 /* ---------- the dark polished bar top ---------- */
-const light = new THREE.DirectionalLight('#fff3e0', 1.1); light.position.set(-2, 4, 3); scene.add(light);
-scene.add(new THREE.AmbientLight('#8090a0', 0.22));
+const light = new THREE.DirectionalLight('#fff8ec', 1.15); light.position.set(-2, 4, 3); scene.add(light);
+scene.add(new THREE.AmbientLight('#ffffff', 0.45));
 const spot = new THREE.PointLight('#ffe2b8', 1.2, 12); spot.position.set(1.5, 2.5, 1.5); scene.add(spot);
-const barTop = new THREE.Mesh(new THREE.PlaneGeometry(30, 30), new THREE.MeshPhongMaterial({ color: '#060406', specular: '#16110e', shininess: 140, transparent: true, opacity: 0.9 }));
+const barTop = new THREE.Mesh(new THREE.PlaneGeometry(30, 30), new THREE.MeshPhongMaterial({ color: '#2fc4c9', specular: '#ffffff', shininess: 90, transparent: true, opacity: 0.82 }));
 barTop.rotation.x = -Math.PI / 2; scene.add(barTop);
 // the mirror: everything that should reflect gets a twin below the top (y flipped)
 const mirror = new THREE.Group(); mirror.scale.y = -1; scene.add(mirror);
@@ -109,19 +116,21 @@ const kithe = new THREE.Group(), kin = new THREE.Group();
 kParts.forEach((p, i) => { const g = new THREE.ExtrudeGeometry(p.s, EX); g.translate(0, 0, -EX.depth / 2); const m = new THREE.Mesh(g, new THREE.MeshPhongMaterial({ color: p.c, shininess: 80, specular: '#99ccbb' })); m.position.z = i * 0.0012; kin.add(m); });
 { const bb = new THREE.Box3().setFromObject(kin), c = bb.getCenter(new THREE.Vector3()); kin.position.set(-c.x, -c.y, -c.z); }
 kithe.add(kin); kithe.scale.setScalar(R0 * 0.36); kithe.position.z = R0 * 0.32; hero.add(kithe);
-const heroTwin = new THREE.Mesh(ballGeo, new THREE.MeshBasicMaterial({ color: '#9fb8c8', envMap: ENV.bar, transparent: true, opacity: 0.18, depthWrite: false })); mirror.add(heroTwin);
+const heroTwin = new THREE.Mesh(ballGeo, new THREE.MeshBasicMaterial({ color: '#ffffff', envMap: ENV.bar, transparent: true, opacity: 0.18, depthWrite: false })); mirror.add(heroTwin);
 
 /* ---------- the ten: plain spheres, each with its letter ---------- */
 const WORD = 'MARBLATION';
 const COLS = ['#ff3d7f', '#ffb020', '#3df2ff', '#7cff6b', '#b98cff', '#ff7a3d', '#ffe14d', '#4da6ff', '#ff5fd1', '#e9eef3'];
-function letterTex(ch) { const c = document.createElement('canvas'); c.width = c.height = 128; const x = c.getContext('2d'); x.font = '800 92px system-ui,Roboto,sans-serif'; x.textAlign = 'center'; x.textBaseline = 'middle'; x.lineWidth = 10; x.strokeStyle = 'rgba(0,0,0,.55)'; x.strokeText(ch, 64, 70); x.fillStyle = '#fff'; x.fillText(ch, 64, 70); const t = new THREE.CanvasTexture(c); t.encoding = THREE.sRGBEncoding; return t; }
+function letterTex(ch) { const c = document.createElement('canvas'); c.width = c.height = 256; const x = c.getContext('2d'); x.font = '900 200px system-ui,Roboto,sans-serif'; x.textAlign = 'center'; x.textBaseline = 'middle'; x.lineJoin = 'round'; x.lineWidth = 26; x.strokeStyle = 'rgba(40,10,50,.85)'; x.strokeText(ch, 128, 140); x.fillStyle = '#fff'; x.fillText(ch, 128, 140); const t = new THREE.CanvasTexture(c); t.encoding = THREE.sRGBEncoding; return t; }
+// two rows, so each marble is about twice as big as one row of ten could be: MARB on top, LATION below
+const ROW = i => i < 4 ? 0 : 1, COL = i => i < 4 ? i - 1.5 : i - 6.5;
 const ten = [], tenTwins = [];
-const SPACING = Math.min(0.365, 1.8 * HW_OUT / 10), rSmall = SPACING / 2.15;
+const SPACING = Math.min(0.62, 1.9 * HW_OUT / 6), rSmall = SPACING / 2.12;
 for (let i = 0; i < 10; i++) {
   const g = new THREE.Group();
-  const ball = new THREE.Mesh(ballGeo, new THREE.MeshPhongMaterial({ color: COLS[i], specular: '#ffffff', shininess: 110, envMap: ENV.space, reflectivity: 0.28, combine: THREE.MixOperation }));
+  const ball = new THREE.Mesh(ballGeo, new THREE.MeshPhongMaterial({ color: COLS[i], specular: '#ffffff', shininess: 110, emissive: COLS[i], emissiveIntensity: 0.12, envMap: ENV.bar, reflectivity: 0.22, combine: THREE.MixOperation }));
   ball.scale.setScalar(rSmall); g.add(ball);
-  const lt = new THREE.Sprite(new THREE.SpriteMaterial({ map: letterTex(WORD[i]), transparent: true, depthTest: false })); lt.scale.setScalar(rSmall * 1.35); lt.renderOrder = 10; g.add(lt);
+  const lt = new THREE.Sprite(new THREE.SpriteMaterial({ map: letterTex(WORD[i]), transparent: true, depthTest: false, fog: false })); lt.scale.setScalar(rSmall * 1.8); lt.renderOrder = 10; g.add(lt);
   g.visible = false; scene.add(g); ten.push(g);
   const tw = new THREE.Mesh(ballGeo, new THREE.MeshBasicMaterial({ color: COLS[i], transparent: true, opacity: 0.2, depthWrite: false })); tw.scale.setScalar(rSmall); tw.visible = false; mirror.add(tw); tenTwins.push(tw);
 }
@@ -131,23 +140,35 @@ const mPts = [[-1.55, 0.05], [-1.42, 0.9], [-1.18, 1.18], [-0.92, 1.0], [-0.5, 0
   .map(([x, y]) => new THREE.Vector3(x, y, 0));
 const mCurve = new THREE.CatmullRomCurve3(mPts, false, 'catmullrom', 0.5);
 const mTrack = new THREE.Group(); scene.add(mTrack);
-const railMat = new THREE.MeshBasicMaterial({ color: '#ffffff', envMap: ENV.neon, transparent: true, opacity: 0 });
-for (const dz of [-0.07, 0.07]) { const tube = new THREE.Mesh(new THREE.TubeGeometry(mCurve, 140, 0.022, 8, false), railMat); tube.position.z = dz; mTrack.add(tube); }
-{ // ties between the rails
-  const tie = new THREE.BoxGeometry(0.02, 0.02, 0.17);
-  for (let k = 0; k <= 30; k++) { const p = mCurve.getPointAt(k / 30); const m = new THREE.Mesh(tie, railMat); m.position.copy(p); m.position.y -= 0.02; mTrack.add(m); }
+// a bright candy rollercoaster (founder 2026-11-16: the chrome M was too dark): pink rails, rainbow ties, yellow posts
+const railMat = new THREE.MeshPhongMaterial({ color: '#ff2a6d', emissive: '#e0105a', emissiveIntensity: 0.3, specular: '#ffffff', shininess: 80, transparent: true, opacity: 0 });
+const coasterMats = [railMat];
+for (const dz of [-0.08, 0.08]) { const tube = new THREE.Mesh(new THREE.TubeGeometry(mCurve, 140, 0.032, 10, false), railMat); tube.position.z = dz; mTrack.add(tube); }
+{ // ties between the rails, each a different candy colour
+  const tie = new THREE.BoxGeometry(0.035, 0.03, 0.2);
+  for (let k = 0; k <= 30; k++) { const p = mCurve.getPointAt(k / 30); const mt = new THREE.MeshPhongMaterial({ color: COLS[k % 9], emissive: COLS[k % 9], emissiveIntensity: 0.3, transparent: true, opacity: 0 }); coasterMats.push(mt); const m = new THREE.Mesh(tie, mt); m.position.copy(p); m.position.y -= 0.03; mTrack.add(m); }
+  // yellow posts down to the bar top, like a fairground coaster
+  const postMat = new THREE.MeshPhongMaterial({ color: '#ffe14d', emissive: '#ffb020', emissiveIntensity: 0.3, transparent: true, opacity: 0 }); coasterMats.push(postMat);
+  for (const u of [0.04, 0.16, 0.3, 0.42, 0.5, 0.58, 0.7, 0.84, 0.96]) { const p = mCurve.getPointAt(u); const hgt = p.y + 0.35 / 0.9; const post = new THREE.Mesh(new THREE.CylinderGeometry(0.018, 0.018, hgt, 8), postMat); post.position.set(p.x, p.y - hgt / 2 - 0.03, 0); mTrack.add(post); }
 }
-const mTwin = mTrack.clone(); mTwin.traverse(o => { if (o.material) { o.material = new THREE.MeshBasicMaterial({ color: '#8fa0b0', transparent: true, opacity: 0 }); } }); mirror.add(mTwin);
+const mTwin = mTrack.clone(); mTwin.traverse(o => { if (o.material) { o.material = new THREE.MeshBasicMaterial({ color: '#ff9ec4', transparent: true, opacity: 0 }); } }); mirror.add(mTwin);
 const racerMat = new THREE.MeshBasicMaterial({ color: '#ffffff', envMap: ENV.pub });
 const racers = [
-  { r: 0.07, sy: 1, wob: 0, env: ENV.neon },   // the small
-  { r: 0.115, sy: 1, wob: 0, env: ENV.factory },  // the big
-  { r: 0.085, sy: 1.32, wob: 1, env: ENV.space },  // the wobbly egg
-].map(o => { const m = new THREE.Mesh(ballGeo, new THREE.MeshBasicMaterial({ color: '#ffffff', envMap: o.env })); m.scale.set(o.r, o.r * o.sy, o.r); m.visible = false; scene.add(m); return Object.assign(o, { m, u: 0 }); });
+  { r: 0.07, sy: 1, wob: 0, col: '#3df2ff' },   // the small
+  { r: 0.115, sy: 1, wob: 0, col: '#ffb020' },  // the big
+  { r: 0.085, sy: 1.32, wob: 1, col: '#7cff6b' },  // the wobbly egg
+].map(o => { const m = new THREE.Mesh(ballGeo, new THREE.MeshPhongMaterial({ color: o.col, emissive: o.col, emissiveIntensity: 0.2, specular: '#ffffff', shininess: 120, envMap: ENV.bar, reflectivity: 0.2, combine: THREE.MixOperation })); m.scale.set(o.r, o.r * o.sy, o.r); m.visible = false; scene.add(m); return Object.assign(o, { m, u: 0 }); });
 const mBase = new THREE.Vector3(0, 0.35, 0);   // where the M sits on the bar top (raised a little)
 const MS = Math.min(1, 0.92 * HW_M / 1.6);      // the M always fits the screen's width
 mTrack.position.copy(mBase); mTwin.position.copy(mBase);
 for (const o of racers) { o.r *= Math.max(0.6, MS); o.m.scale.set(o.r, o.r * o.sy, o.r); }
+
+/* ---------- confetti when the name lands (one draw call, light for the POCO) ---------- */
+const NCONF = 140, confPos = new Float32Array(NCONF * 3), confCol = new Float32Array(NCONF * 3), confVel = [];
+for (let i = 0; i < NCONF; i++) { const c = new THREE.Color(COLS[i % 9]); confCol.set([c.r, c.g, c.b], i * 3); confVel.push([(Math.random() - .5) * 3.2, 2.2 + Math.random() * 2.6, (Math.random() - .5) * 1.2]); }
+const confGeo = new THREE.BufferGeometry(); confGeo.setAttribute('position', new THREE.BufferAttribute(confPos, 3)); confGeo.setAttribute('color', new THREE.BufferAttribute(confCol, 3));
+const confetti = new THREE.Points(confGeo, new THREE.PointsMaterial({ size: 0.075, vertexColors: true, fog: false })); confetti.visible = false; scene.add(confetti);
+const CONF_AT = 8.25 + D;
 
 /* ---------- time and sound ---------- */
 const ease = t => t < 0 ? 0 : t > 1 ? 1 : t * t * (3 - 2 * t);
@@ -197,17 +218,20 @@ function frame(now) {
   for (const n of NOTES) once('n' + n.k, t, n.at, () => B.clink(n.rate, 0.55));
   if (t > 4.0) { const r2 = seg(t, 4.0, 6.2); const span = Math.max(0.2, HW_OUT - R0 * 1.3); hero.position.x = -span * 0.6 * Math.sin(r2 * Math.PI) + span * 0.5 * r2 * r2; spin.rotation.z = -hero.position.x / R0; heroTwin.position.copy(hero.position); }
   // ---- 6.2 to 7.4 s: it splits into ten that spell MARBLATION, then race across; nine race off
-  const split = seg(t, 6.2, 6.6), go = seg(t, 7.1, 8.0);
+  const split = seg(t, 6.2, 6.6), go = seg(t, 7.1 + D, 8.0 + D);
   const heroOn = t < 6.25;
   hero.visible = heroOn; heroTwin.visible = heroOn;
   once('split', t, 6.2, () => { B.clink(1.5, 0.4); setTimeout(() => B.clink(1.68, 0.3), 70); setTimeout(() => B.clink(1.33, 0.3), 140); });
   for (let i = 0; i < 10; i++) {
     const g = ten[i], tw = tenTwins[i];
-    const on = t >= 6.2 && (i === 0 ? t < 8.0 : t < 8.2);
+    const on = t >= 6.2 && (i === 0 ? t < 8.0 + D : t < 8.2 + D);
     g.visible = on; tw.visible = on;
     if (!on) continue;
-    const sx = hero.position.x, lineX = (i - 4.5) * SPACING;
-    let x = sx + (lineX - sx) * split, y = rSmall + (R0 - rSmall) * (1 - split);
+    const sx = hero.position.x, lineX = COL(i) * SPACING;
+    // the bottom row sits on the bar top, the top row hops just above it (a small happy bounce while you read)
+    const restY = ROW(i) === 0 ? rSmall * 3.25 + Math.abs(Math.sin(t * 5 + i)) * rSmall * 0.25 * (1 - go) : rSmall;
+    let x = sx + (lineX - sx) * split, y = restY * split + R0 * (1 - split);
+    if (i === 0) y += (rSmall - y) * go;
     // the race: each its own pace; the M (i = 0) slows and stops in the middle
     const pace = 1 + ((i * 37) % 10) / 14;
     if (i > 0) x += go * go * 7 * pace; else x += (0 - lineX) * go;
@@ -215,19 +239,22 @@ function frame(now) {
     tw.position.set(x, y, 0);
   }
   // ---- 7.4 to 8.6 s: the M marble stretches and flattens into the M-shaped rollercoaster
-  const grow = seg(t, 7.7, 8.6);
+  const grow = seg(t, 7.7 + D, 8.6 + D);
   mTrack.visible = grow > 0; mTwin.visible = grow > 0;
   mTrack.scale.set(MS * (0.15 + 0.85 * grow), MS * (0.05 + 0.95 * grow), 1); mTwin.scale.copy(mTrack.scale);
-  railMat.opacity = grow; mTwin.traverse(o => { if (o.material) o.material.opacity = 0.16 * grow; });
-  railMat.envMap = ENV[['pub', 'neon', 'factory', 'space'][Math.floor(t * 0.8) % 4]];
-  if (t > 7.75 && t < 8.1) { const m0 = ten[0]; m0.scale.set(1 + 2.5 * seg(t, 7.75, 8.05), 1 - 0.8 * seg(t, 7.75, 8.05), 1); } else ten[0].scale.set(1, 1, 1);
-  once('M', t, 7.8, () => B.clink(0.75, 0.5));
-  document.getElementById('word').style.opacity = t > 8.25 ? 1 : 0;
+  for (const m of coasterMats) m.opacity = grow; mTwin.traverse(o => { if (o.material) o.material.opacity = 0.22 * grow; });
+  if (t > 7.75 + D && t < 8.1 + D) { const m0 = ten[0]; m0.scale.set(1 + 2.5 * seg(t, 7.75 + D, 8.05 + D), 1 - 0.8 * seg(t, 7.75 + D, 8.05 + D), 1); } else ten[0].scale.set(1, 1, 1);
+  once('M', t, 7.8 + D, () => B.clink(0.75, 0.5));
+  const wordOn = t > 8.25 + D; wordEl.style.opacity = wordOn ? 1 : 0; wordEl.classList.toggle('on', wordOn);
+  // confetti pops up from behind the M and floats down
+  const ct = t - CONF_AT; confetti.visible = ct > 0;
+  if (ct > 0) { for (let i = 0; i < NCONF; i++) { const v = confVel[i], tt = Math.min(ct, 3); confPos[i * 3] = v[0] * tt; confPos[i * 3 + 1] = 0.6 + v[1] * tt - 2.2 * tt * tt + Math.sin(tt * 6 + i) * 0.05; confPos[i * 3 + 2] = v[2] * tt; } confGeo.attributes.position.needsUpdate = true; }
+  once('confetti', t, CONF_AT, () => { B.clink(2.0, 0.35); setTimeout(() => B.clink(2.52, 0.3), 90); });
   // ---- 8.6 s on: the small, the big and the wobbly egg run across the M, drifting apart and closer at random
-  const runOn = t > 8.55;
+  const runOn = t > 8.55 + D;
   for (let k = 0; k < 3; k++) {
     const o = racers[k]; o.m.visible = runOn; if (!runOn) continue;
-    const tt = t - 8.55;
+    const tt = t - 8.55 - D;
     // a slow shared pace plus each one's own wandering gap that keeps pulling back towards the others
     const gap = 0.07 * Math.sin(tt * (0.9 + k * 0.37) + k * 2.1) * Math.sin(tt * 0.53 + k);
     let u = (tt * 0.32 + 0.02 - k * 0.035 + gap); u = ((u % 1) + 1) % 1;
@@ -238,7 +265,7 @@ function frame(now) {
     o.m.rotation.y = o.wob ? Math.sin(tt * 6.3) * 0.4 : 0;
   }
   // the camera eases to frame the M and the name
-  if (t > 7.4) { const f = seg(t, 7.4, 8.6); const camM = new THREE.Vector3(0, 1.05 * fit, 4.9 * fit); cam.position.lerp(camM, f); cam.lookAt(new THREE.Vector3(0, 0.62 * f + look.y * (1 - f), 0)); }
+  if (t > 7.4 + D) { const f = seg(t, 7.4 + D, 8.6 + D); const camM = new THREE.Vector3(0, 1.05 * fit, 4.9 * fit); cam.position.lerp(camM, f); cam.lookAt(new THREE.Vector3(0, 0.62 * f + look.y * (1 - f), 0)); }
   document.getElementById('skip').style.opacity = (t > 0.6 && t < END - 0.5) ? 1 : 0;
   renderer.render(scene, cam);
   if (AT < 0 && t >= END && !leaving) { leave(false); return; }
