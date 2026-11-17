@@ -421,7 +421,8 @@ class BuildActivity : Activity(), GLSurfaceView.Renderer {
     private fun nextFamily(): Piece {
         val used = spots.map { it.placed.piece }.toSet()
         return listOf(Piece.MOTOR, Piece.LAUNCHER, Piece.WATERFALL, Piece.ORBIT, Piece.MAGIC, Piece.PORTAL_IN).firstOrNull { it !in used }
-            ?: if (Piece.FINISH !in used && !loop) Piece.FINISH else family
+            ?: if (Piece.FINISH !in used && !loop) Piece.FINISH
+            else if (family == Piece.FINISH || family == Piece.START || family == Piece.PORTAL_OUT) Piece.MOTOR else family
     }
 
     private fun keepSelected() {
@@ -527,7 +528,7 @@ class BuildActivity : Activity(), GLSurfaceView.Renderer {
         ui.post(hello)
         if (Prefs.music(this) && mode == Mode.RACE) music.startTune()
     }
-    override fun onPause() { super.onPause(); gl.onPause(); session?.pause(); ui.removeCallbacks(hello); talk?.stop(); music.stopTune() }
+    override fun onPause() { if (mode == Mode.RACE) race?.let { Diary.note(this, raceReport(it, (System.currentTimeMillis() - raceT0) / 1000f, false)) }; super.onPause(); gl.onPause(); session?.pause(); ui.removeCallbacks(hello); talk?.stop(); music.stopTune() }
     override fun onDestroy() { super.onDestroy(); session?.close(); talk?.shutdown(); music.release(); link.close() }
     override fun onRequestPermissionsResult(rc: Int, p: Array<out String>, r: IntArray) { super.onRequestPermissionsResult(rc, p, r); if (r.firstOrNull() == PackageManager.PERMISSION_GRANTED) recreate() else say("The camera is needed to point at places in the bar.") }
 
@@ -650,6 +651,12 @@ class BuildActivity : Activity(), GLSurfaceView.Renderer {
     private fun setPiece() {
         val hit = aimHit; val pl = aimPlaced
         if (hit == null || pl == null) { ui.post { say(if (es) "Todavía no encuentro ese lugar. Mueve el teléfono despacio." else "I can't find that spot yet. Move the phone slowly.") }; return }
+        val bell = spots.indexOfFirst { it.placed.piece == Piece.FINISH }
+        if (pl.piece == Piece.FINISH && bell >= 0 && bell != replacing) {
+            Diary.note(this, "FINISH twice: piece ${bell + 1} is already the finish, second one not placed")
+            ui.post { say(if (es) "Ya hay una meta: la ${bell + 1}. Tócala para moverla." else "There's already a finish: piece ${bell + 1}. Tap it to move it."); choose(nextFamily()) }
+            return
+        }
         val anchor = try { hit.createAnchor() } catch (e: Exception) { null } ?: return
         val ap = anchor.pose
         val offset = floatArrayOf(pl.x - ap.tx(), pl.y - ap.ty(), pl.z - ap.tz())
@@ -793,6 +800,7 @@ class BuildActivity : Activity(), GLSurfaceView.Renderer {
 
     private fun finishRace(rc: Race) {
         mode = Mode.DONE
+        Diary.note(this, raceReport(rc, rc.duration, true))
         music.excited = false
         ui.postDelayed({ music.stopTune() }, 6000)
         results.removeAllViews()
@@ -811,6 +819,19 @@ class BuildActivity : Activity(), GLSurfaceView.Renderer {
         results.visibility = View.VISIBLE; results.alpha = 0f; results.scaleX = 0.96f; results.scaleY = 0.96f
         results.animate().alpha(1f).scaleX(1f).scaleY(1f).setDuration(220).start()
         link.broadcast("DONE", "${rc.seed}")
+    }
+
+    /** One diary line: who won, the times, who never reached the line, the big moments (founder: see how races went). */
+    private fun raceReport(rc: Race, t: Float, watchedToEnd: Boolean): String {
+        fun nm(i: Int) = rc.marbles[i].name(false)
+        val c = rc.events.groupingBy { it.type }.eachCount()
+        val photo = c.containsKey(Race.Ev.PHOTO_FINISH)
+        return (if (watchedToEnd) "RESULT" else "RACE LEFT at %.0f s of %.0f ·".format(t, rc.duration)) +
+            " seed ${rc.seed} · winner ${nm(rc.order[0])} (${rc.marbles[rc.order[0]].cls.en}) · " +
+            rc.order.withIndex().joinToString(", ") { (k, i) -> "${k + 1}. ${nm(i)} %.1f s".format(rc.finishTime[i]) } +
+            " · " + (if (rc.allReached) "all 10 reached the line" else "NOT all reached the line (time ran out)") +
+            (if (photo) " · photo finish" else "") +
+            " · lead changes ${c[Race.Ev.LEAD_CHANGE] ?: 0}, laps ${c[Race.Ev.LAP] ?: 0}, launches ${c[Race.Ev.LAUNCH] ?: 0}, portals ${c[Race.Ev.PORTAL_IN] ?: 0}, quiet spells ${c[Race.Ev.QUIET] ?: 0}"
     }
 
     // ---------- the numbered labels and slipped warnings, over the camera ----------
