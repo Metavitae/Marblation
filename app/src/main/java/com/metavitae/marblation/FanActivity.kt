@@ -71,7 +71,7 @@ class FanActivity : Activity(), GLSurfaceView.Renderer {
         root.addView(bubble, FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT, Gravity.TOP).apply { setMargins(m, Look.dpi(this@FanActivity, 92f), m, 0) })
 
         // the picker: ten marbles, pick one, give it a name
-        picker = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL; background = Look.glass(this@FanActivity, 20f, 0xD81A1C26.toInt()); setPadding(m, m, m, m) }
+        picker = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL; background = Look.glass(this@FanActivity, 20f, Look.PANEL, Look.RIM); setPadding(m, m, m, m) }
         picker.addView(Look.text(this, if (es) "Elige tu canica" else "Pick your marble", 20f, true))
         picker.addView(Look.text(this, if (es) "Nada de apuestas: nomás porras." else "No betting. Just cheering.", 13f, false, 0xCCFFFFFF.toInt()))
         val grid = GridLayout(this).apply { columnCount = 2 }

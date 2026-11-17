@@ -41,8 +41,13 @@ object Prefs {
  * glass. No blur effects (the POCO slowed down with blur before). 16 dp margins; 8 dp inside a group, 16 dp between.
  */
 object Look {
-    const val GLASS = 0x611A1C26
-    const val EDGE = 0x47FFFFFF
+    /** Every button and chip wears the Settings-tile glass (founder 2026-11-16: "the Settings part where the buttons
+     *  are grey, like transparent, is what I would like to see in the rest"): see-through light grey, thin cyan edge. */
+    const val GLASS = 0x2EFFFFFF
+    const val EDGE = 0x8C7FF3FF.toInt()
+    /** Big cards (tutorial, results, picker) need to stay readable over the camera: the same grey glass, thicker. */
+    const val PANEL = 0xB3383B47.toInt()
+    const val RIM = 0x47FFFFFF
     const val HOT = 0xFFFF3D7F.toInt()
     const val GHOST = 0xFF7FF3FF.toInt()
     const val WARN = 0xFFFFB020.toInt()
@@ -93,7 +98,7 @@ object Look {
     /** A real button: a glass shape, or the hot pink for the main action. Gentle press feedback. */
     fun button(c: Context, s: String, main: Boolean = false, onTap: () -> Unit) = TextView(c).apply {
         text = s; textSize = 16f; typeface = Typeface.DEFAULT_BOLD; setTextColor(Color.WHITE); gravity = Gravity.CENTER
-        background = if (main) glass(c, 18f, HOT, 0) else glass(c, 18f)
+        background = if (main) glass(c, 18f, 0x4DFF3D7F, 0xD9FF3D7F.toInt()) else glass(c, 18f)
         val ph = dpi(c, 14f); setPadding(dpi(c, 18f), ph, dpi(c, 18f), ph)
         minHeight = dpi(c, 52f)
         setOnTouchListener { v, e ->

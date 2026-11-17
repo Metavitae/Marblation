@@ -25,7 +25,7 @@ object Tutorial {
         val cards = if (Prefs.spanish(a)) es else en
         val m = Look.dpi(a, 16f)
         val shade = FrameLayout(a).apply { setBackgroundColor(0xB0000000.toInt()); isClickable = true }
-        val card = LinearLayout(a).apply { orientation = LinearLayout.VERTICAL; background = Look.glass(a, 22f, 0xE61A1C26.toInt()); setPadding(m + m / 2, m + m / 2, m + m / 2, m) }
+        val card = LinearLayout(a).apply { orientation = LinearLayout.VERTICAL; background = Look.glass(a, 22f, Look.PANEL, Look.RIM); setPadding(m + m / 2, m + m / 2, m + m / 2, m) }
         val step = Look.text(a, "", 12f, false, Look.GHOST)
         val title = Look.text(a, "", 21f, true)
         val body = Look.text(a, "", 15f, false, 0xE6FFFFFF.toInt()).apply { setLineSpacing(0f, 1.25f) }

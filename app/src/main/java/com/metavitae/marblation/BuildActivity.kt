@@ -342,7 +342,7 @@ class BuildActivity : Activity(), GLSurfaceView.Renderer {
         tray.addView(Look.row(this, 12f, testBtn, setBtn, raceBtn), lp(top = 16f))
         root.addView(tray, FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT, Gravity.BOTTOM))
 
-        results = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL; background = Look.glass(this@BuildActivity, 20f, 0xD81A1C26.toInt()); setPadding(m, m, m, m); visibility = View.GONE }
+        results = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL; background = Look.glass(this@BuildActivity, 20f, Look.PANEL, Look.RIM); setPadding(m, m, m, m); visibility = View.GONE }
         root.addView(results, FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT, Gravity.CENTER).apply { setMargins(m, 0, m, 0) })
 
         setContentView(root)
