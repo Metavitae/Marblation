@@ -244,6 +244,11 @@ class BuildActivity : Activity(), GLSurfaceView.Renderer {
     private var raceT0 = 0L
     private var testS = 0f
     private var talk: Talk? = null
+    // Nightlife (the bar's console): sign-ups and the race result go through its door on the bar's wifi
+    private lateinit var door: NightlifeDoor
+    private var matchId = ""
+    private var raceMsg: Array<String>? = null
+    private val joined = HashMap<Int, String>()
     private lateinit var music: Music
     private lateinit var link: Link
     private val fanPicks = HashMap<Int, String>()
@@ -258,7 +263,8 @@ class BuildActivity : Activity(), GLSurfaceView.Renderer {
         window.addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON or WindowManager.LayoutParams.FLAG_FULLSCREEN)
         music = Music(this).also { it.theme = theme }
         link = Link(this)
-        link.onMessage = { parts, _ -> ui.post { onLink(parts) } }
+        link.onMessage = { parts, from -> ui.post { onLink(parts, from) } }
+        door = NightlifeDoor(this, ForNightlife.GAME) { Diary.note(this, it) }
         buildUi()
         intent.getStringExtra("venue")?.let { v -> Tracks.find(this, v, intent.getStringExtra("track") ?: "")?.let { startLoad(it) } }
         if (checkSelfPermission(Manifest.permission.CAMERA) != PackageManager.PERMISSION_GRANTED) requestPermissions(arrayOf(Manifest.permission.CAMERA), 1)
@@ -525,21 +531,26 @@ class BuildActivity : Activity(), GLSurfaceView.Renderer {
         try { session?.resume() } catch (e: Exception) { }
         gl.onResume()
         link.open()
+        door.open()
         ui.post(hello)
         if (Prefs.music(this) && mode == Mode.RACE) music.startTune()
     }
     override fun onPause() { if (mode == Mode.RACE) race?.let { Diary.note(this, raceReport(it, (System.currentTimeMillis() - raceT0) / 1000f, false)) }; super.onPause(); gl.onPause(); session?.pause(); ui.removeCallbacks(hello); talk?.stop(); music.stopTune() }
-    override fun onDestroy() { super.onDestroy(); session?.close(); talk?.shutdown(); music.release(); link.close() }
+    override fun onDestroy() { super.onDestroy(); session?.close(); talk?.shutdown(); music.release(); link.close(); door.close() }
     override fun onRequestPermissionsResult(rc: Int, p: Array<out String>, r: IntArray) { super.onRequestPermissionsResult(rc, p, r); if (r.firstOrNull() == PackageManager.PERMISSION_GRANTED) recreate() else say("The camera is needed to point at places in the bar.") }
 
     private val hello = object : Runnable { override fun run() { link.broadcast("HELLO", mode.name); ui.postDelayed(this, 2000) } }
 
-    private fun onLink(parts: List<String>) {
+    private fun onLink(parts: List<String>, from: java.net.InetAddress) {
+        // a TV view (or fan) that opened mid-race asks for the race it missed
+        if (parts.getOrNull(1) == "WANT" && mode == Mode.RACE) { raceMsg?.let { m -> link.to(from, *m); race?.let { rc -> link.to(from, "CLOCK", "${rc.seed}", "%.2f".format(java.util.Locale.US, (System.currentTimeMillis() - raceT0) / 1000f)) } }; return }
         if (parts.size >= 4 && parts[1] == "PICK" && (mode == Mode.BUILD || mode == Mode.DONE)) {
             val id = parts[2].toIntOrNull() ?: return
             if (id !in 0..9) return
             val name = parts[3].replace(Regex("[|:,;]"), " ").trim().take(18)
             fanPicks[id] = name
+            val shown = name.ifEmpty { if (es) Marble.PUB_ES[id] else Marble.PUB_EN[id] }
+            if (joined[id] != shown) { joined[id] = shown; door.join(shown) }
             val base = if (es) Marble.PUB_ES[id] else Marble.PUB_EN[id]
             say(if (es) "WALT  El público eligió a $base" + (if (name.isNotEmpty() && name != base) " y le puso «$name»." else ".") else "WALT  A fan picked $base" + (if (name.isNotEmpty() && name != base) " and named it \"$name\"." else "."))
             music.clink(0.6f)
@@ -766,7 +777,10 @@ class BuildActivity : Activity(), GLSurfaceView.Renderer {
         if (Prefs.music(this)) music.startTune()
         music.barrel()
         val picks = fanPicks.entries.joinToString(",") { "${it.key}:${it.value}" }
-        link.broadcast("RACE", "$seed", Route.encode(placedNow), picks, if (loop) "1" else "0", "$laps", kind.name, theme.name)
+        matchId = door.beaconMatch ?: ForNightlife.ownMatch(seed)
+        val msg = arrayOf("RACE", "$seed", Route.encode(placedNow), picks, if (loop) "1" else "0", "$laps", kind.name, theme.name, matchId)
+        raceMsg = msg
+        link.broadcast(*msg)
         Diary.note(this, "RACE seed $seed · ${theme.name.lowercase()} · ${kind.name.lowercase()} · " + (if (loop) "loop $laps lap(s) · " else "") + "${rt.pieces.size} pieces · %.1f m · %.0f s · order ${race!!.order.joinToString(" ")}".format(rt.length, race!!.duration))
     }
 
@@ -819,6 +833,8 @@ class BuildActivity : Activity(), GLSurfaceView.Renderer {
         results.visibility = View.VISIBLE; results.alpha = 0f; results.scaleX = 0.96f; results.scaleY = 0.96f
         results.animate().alpha(1f).scaleX(1f).scaleY(1f).setDuration(220).start()
         link.broadcast("DONE", "${rc.seed}")
+        // the end result to Nightlife: this phone is the race's host, so it is the one that knows it
+        door.send("/result", ForNightlife.result(rc, fanPicks, matchId.ifEmpty { ForNightlife.ownMatch(rc.seed) }, es).toString(), forMs = 60_000)
     }
 
     /** One diary line: who won, the times, who never reached the line, the big moments (founder: see how races went). */

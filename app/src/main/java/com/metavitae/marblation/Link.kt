@@ -11,6 +11,8 @@ import java.net.InetAddress
  *  8T -> all:  "MB|HELLO|<state>"   every 2 s (building / racing)
  *  8T -> all:  "MB|RACE|<seed>|<route>|<picks>"  when a race starts, then "MB|CLOCK|<seed>|<t>" twice a second
  *  fan -> 8T:  "MB|PICK|<marble>|<name>"
+ *  TV view -> 8T:  "MB|WANT"  (opened mid-race) -> the 8T sends that phone the RACE and a CLOCK
+ *  RACE's last field is Nightlife's match id (or "mb-<seed>" when no Nightlife is on the wifi)
  */
 class Link(ctx: Context) {
     companion object { const val PORT = 47711 }
@@ -53,6 +55,9 @@ class Link(ctx: Context) {
     fun broadcast(vararg parts: String) = send(InetAddress.getByName("255.255.255.255"), *parts)
     /** To the phone that last spoke to us (the 8T, from the fan's phone). */
     fun reply(vararg parts: String) { peer?.let { send(it, *parts) } ?: broadcast(*parts) }
+
+    /** To one phone. */
+    fun to(a: InetAddress, vararg parts: String) = send(a, *parts)
 
     private fun send(to: InetAddress, vararg parts: String) {
         val data = (listOf("MB") + parts.toList()).joinToString("|").toByteArray(Charsets.UTF_8)
