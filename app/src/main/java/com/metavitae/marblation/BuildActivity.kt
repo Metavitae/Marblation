@@ -246,6 +246,7 @@ class BuildActivity : Activity(), GLSurfaceView.Renderer {
     private var talk: Talk? = null
     // Nightlife (the bar's console): sign-ups and the race result go through its door on the bar's wifi
     private lateinit var door: NightlifeDoor
+    private lateinit var share: ScreenShare
     private var matchId = ""
     private var raceMsg: Array<String>? = null
     private val joined = HashMap<Int, String>()
@@ -264,7 +265,8 @@ class BuildActivity : Activity(), GLSurfaceView.Renderer {
         music = Music(this).also { it.theme = theme }
         link = Link(this)
         link.onMessage = { parts, from -> ui.post { onLink(parts, from) } }
-        door = NightlifeDoor(this, ForNightlife.GAME) { Diary.note(this, it) }
+        door = NightlifeDoor(this, ForNightlife.GAME) { Diary.note(this, it) }.apply { phone = "Track"; soloWhenOld = true }
+        share = ScreenShare(door)
         buildUi()
         intent.getStringExtra("venue")?.let { v -> Tracks.find(this, v, intent.getStringExtra("track") ?: "")?.let { startLoad(it) } }
         if (checkSelfPermission(Manifest.permission.CAMERA) != PackageManager.PERMISSION_GRANTED) requestPermissions(arrayOf(Manifest.permission.CAMERA), 1)
@@ -535,8 +537,8 @@ class BuildActivity : Activity(), GLSurfaceView.Renderer {
         ui.post(hello)
         if (Prefs.music(this) && mode == Mode.RACE) music.startTune()
     }
-    override fun onPause() { if (mode == Mode.RACE) race?.let { Diary.note(this, raceReport(it, (System.currentTimeMillis() - raceT0) / 1000f, false)) }; super.onPause(); gl.onPause(); session?.pause(); ui.removeCallbacks(hello); talk?.stop(); music.stopTune() }
-    override fun onDestroy() { super.onDestroy(); session?.close(); talk?.shutdown(); music.release(); link.close(); door.close() }
+    override fun onPause() { if (mode == Mode.RACE) race?.let { Diary.note(this, raceReport(it, (System.currentTimeMillis() - raceT0) / 1000f, false)) }; super.onPause(); gl.onPause(); session?.pause(); ui.removeCallbacks(hello); door.stopOffer(); talk?.stop(); music.stopTune() }
+    override fun onDestroy() { super.onDestroy(); session?.close(); talk?.shutdown(); music.release(); link.close(); door.close(); share.close() }
     override fun onRequestPermissionsResult(rc: Int, p: Array<out String>, r: IntArray) { super.onRequestPermissionsResult(rc, p, r); if (r.firstOrNull() == PackageManager.PERMISSION_GRANTED) recreate() else say("The camera is needed to point at places in the bar.") }
 
     private val hello = object : Runnable { override fun run() { link.broadcast("HELLO", mode.name); ui.postDelayed(this, 2000) } }
@@ -623,6 +625,7 @@ class BuildActivity : Activity(), GLSurfaceView.Renderer {
                 }
                 else -> {}
             }
+            share.after(w, h)
             postLabels(spots.mapIndexedNotNull { i, sp -> project(sp.placed.x, sp.placed.y + 0.3f * sp.placed.size(), sp.placed.z)?.let { top -> val c = project(sp.placed.x, sp.placed.y + 0.1f * sp.placed.size(), sp.placed.z) ?: top; Label(top[0], top[1], "${i + 1}", sp.drifted, c[0], c[1]) } }, lost = false)
         } catch (e: Exception) { }
     }
@@ -780,6 +783,7 @@ class BuildActivity : Activity(), GLSurfaceView.Renderer {
         matchId = door.beaconMatch ?: ForNightlife.ownMatch(seed)
         val msg = arrayOf("RACE", "$seed", Route.encode(placedNow), picks, if (loop) "1" else "0", "$laps", kind.name, theme.name, matchId)
         raceMsg = msg
+        door.offer(matchId)   // this phone's own screen (the real bar + the race) can go to the TVs
         link.broadcast(*msg)
         Diary.note(this, "RACE seed $seed · ${theme.name.lowercase()} · ${kind.name.lowercase()} · " + (if (loop) "loop $laps lap(s) · " else "") + "${rt.pieces.size} pieces · %.1f m · %.0f s · order ${race!!.order.joinToString(" ")}".format(rt.length, race!!.duration))
     }
@@ -806,6 +810,7 @@ class BuildActivity : Activity(), GLSurfaceView.Renderer {
                 Race.Ev.FINISH -> music.lastOrdersBell()
                 else -> {}
             }
+            if (e.type == Race.Ev.LAST_STRETCH) door.moment()   // the run-in and the finish, from the bar itself
         }
         val places = rc.placesAt(t)
         counter.text = (if (es) "1° " else "1st ") + rc.marbles[places[0]].name(es) + " · " + "%.0f s".format(t)
@@ -834,7 +839,11 @@ class BuildActivity : Activity(), GLSurfaceView.Renderer {
         results.animate().alpha(1f).scaleX(1f).scaleY(1f).setDuration(220).start()
         link.broadcast("DONE", "${rc.seed}")
         // the end result to Nightlife: this phone is the race's host, so it is the one that knows it
-        door.send("/result", ForNightlife.result(rc, fanPicks, matchId.ifEmpty { ForNightlife.ownMatch(rc.seed) }, es).toString(), forMs = 60_000)
+        val res = ForNightlife.result(rc, fanPicks, matchId.ifEmpty { ForNightlife.ownMatch(rc.seed) }, es)
+        door.send("/result", res.toString(), forMs = 60_000)
+        // this phone shows the end (the results card over the bar): after ~10 s, FREE, and the TVs go back to Nightlife
+        val m = matchId
+        ui.postDelayed({ if (mode == Mode.DONE && race?.seed == rc.seed) { door.send("/free", org.json.JSONObject().put("match", m).put("result", res).toString()); door.stopOffer() } }, 10_000)
     }
 
     /** One diary line: who won, the times, who never reached the line, the big moments (founder: see how races went). */

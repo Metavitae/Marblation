@@ -33,6 +33,8 @@ import kotlin.math.sin
 class FanActivity : Activity(), GLSurfaceView.Renderer {
     private val ui = Handler(Looper.getMainLooper())
     private lateinit var link: Link
+    private lateinit var door: NightlifeDoor
+    private lateinit var share: ScreenShare
     private lateinit var status: TextView; private lateinit var bubble: TextView; private lateinit var picker: LinearLayout; private lateinit var place: TextView
     private lateinit var nameBox: EditText
     private var chosen = -1
@@ -55,6 +57,8 @@ class FanActivity : Activity(), GLSurfaceView.Renderer {
         music = Music(this)
         link = Link(this)
         link.onMessage = { p, _ -> ui.post { onLink(p) } }
+        door = NightlifeDoor(this, ForNightlife.GAME) { Diary.note(this, it) }.apply { phone = "Fan " + "ABCDEFGHJKLMNPQRSTUVWXYZ".random() + (2..9).random() }
+        share = ScreenShare(door)
         val root = FrameLayout(this)
         root.addView(GLSurfaceView(this).apply { setEGLContextClientVersion(2); setEGLConfigChooser(8, 8, 8, 8, 16, 0); setRenderer(this@FanActivity) })
         val m = Look.dpi(this, 16f)
@@ -100,6 +104,7 @@ class FanActivity : Activity(), GLSurfaceView.Renderer {
         if (chosen < 0) { say(if (es) "Primero toca una canica." else "Tap a marble first."); return }
         val n = nameBox.text.toString().replace(Regex("[|:,;]"), " ").trim()
         link.reply("PICK", "$chosen", n)
+        door.phone = n.ifEmpty { if (es) Marble.PUB_ES[chosen] else Marble.PUB_EN[chosen] }   // this phone's name on the TVs' turn list
         say(if (es) "¡Listo! Ahora mira la carrera aquí." else "Done! Now watch the race right here.")
         picker.animate().alpha(0f).translationY(40f).setDuration(220).withEndAction { picker.visibility = View.GONE }.start()
     }
@@ -132,6 +137,8 @@ class FanActivity : Activity(), GLSurfaceView.Renderer {
                 ui.postDelayed({ race?.let { r -> talk?.start(r, chosen, if (chosen >= 0) r.marbles[chosen].name(es) else "") } }, 400)
                 music.excited = false; if (Prefs.music(this)) music.startTune(); music.barrel()
                 ui.post(tick)
+                // this phone's own screen can go to the bar's TVs, taking turns with the others
+                door.offer(p.getOrNull(9)?.takeIf { it.isNotEmpty() } ?: door.beaconMatch ?: ForNightlife.ownMatch(seed))
             }
             "CLOCK" -> { val t = p.getOrNull(3)?.toFloatOrNull() ?: return; val mine = now(); if (kotlin.math.abs(mine - t) > 0.25f) { clockT = t; clockAt = System.currentTimeMillis() } }
             "DONE" -> {}
@@ -146,7 +153,8 @@ class FanActivity : Activity(), GLSurfaceView.Renderer {
         if (talk?.speaking != true) music.duck = 1f
         while (nextSfx < r.events.size && r.events[nextSfx].t <= t) { val e = r.events[nextSfx++]; when (e.type) {
             Race.Ev.CLINK -> { val n = System.currentTimeMillis(); if (n - lastClinkMs > 90) { lastClinkMs = n; music.clink((0.15f + e.c / 100f * 0.7f).coerceAtMost(0.85f)) } }
-            Race.Ev.LAUNCH -> music.sneeze(); Race.Ev.SPLASH -> music.splash(); Race.Ev.MUGS -> music.magic(); Race.Ev.FINISH -> music.lastOrdersBell(); else -> {} } }
+            Race.Ev.LAUNCH -> music.sneeze(); Race.Ev.SPLASH -> music.splash(); Race.Ev.MUGS -> music.magic(); Race.Ev.FINISH -> music.lastOrdersBell(); else -> {} }
+            if (e.type == Race.Ev.LEAD_CHANGE && e.a == chosen) door.moment() }   // my marble takes the lead: my screen to the TVs
         val pl = r.placesAt(t)
         val mine = if (chosen >= 0) pl.indexOf(chosen) + 1 else 0
         place.text = (if (mine > 0) (if (es) "Tu canica: $mine°" else "Your marble: ${ord(mine)}") else (if (es) "1° " else "1st ") + r.marbles[pl[0]].name(es))
@@ -154,13 +162,14 @@ class FanActivity : Activity(), GLSurfaceView.Renderer {
             val win = r.order[0]
             status.text = (if (es) "Ganó " else "Winner: ") + r.marbles[win].name(es) + (if (win == chosen) (if (es) " · ¡la tuya!" else " · yours!") else "")
             ui.postDelayed({ music.stopTune() }, 5000)
+            door.stopOffer()   // the track's phone shows the end and frees the TVs
         }
     } }
     private fun ord(n: Int) = when (n) { 1 -> "1st"; 2 -> "2nd"; 3 -> "3rd"; else -> "${n}th" }
 
-    override fun onResume() { super.onResume(); link.open() }
-    override fun onPause() { super.onPause(); talk?.stop(); music.stopTune() }
-    override fun onDestroy() { super.onDestroy(); link.close(); talk?.shutdown(); music.release() }
+    override fun onResume() { super.onResume(); link.open(); door.open() }
+    override fun onPause() { super.onPause(); talk?.stop(); music.stopTune(); door.stopOffer() }
+    override fun onDestroy() { super.onDestroy(); link.close(); door.close(); share.close(); talk?.shutdown(); music.release() }
 
     // ---------- 3D: the race seen by a camera that follows the leading pack (the start of the TV angles) ----------
     override fun onSurfaceCreated(g: GL10?, c: EGLConfig?) { GLES20.glClearColor(0.09f, 0.055f, 0.035f, 1f); stage.init() }
@@ -185,5 +194,6 @@ class FanActivity : Activity(), GLSurfaceView.Renderer {
         stage.drawConnectors(view, proj, preview = false)
         stage.drawFloaters(view, proj, System.currentTimeMillis() % 1_000_000L / 1000f); stage.drawSpectacle(view, proj, System.currentTimeMillis() % 1_000_000L / 1000f, r, t)
         stage.drawMarbles(r, t, view, proj, eye, picked = chosen)
+        share.after(w, h)
     }
 }

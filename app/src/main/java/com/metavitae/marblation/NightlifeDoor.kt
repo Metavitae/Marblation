@@ -18,7 +18,10 @@ import java.util.concurrent.atomic.AtomicReference
  *  Then plain HTTP to http://<ip>:8088:
  *    POST /join    {"game":..,"name":..}                         a player signed up
  *    GET  /match   {"match":"m3","game":..,"label":..} or {}     which match is live
- *    POST /feed    multipart/x-mixed-replace, JPEG after JPEG     the live picture (one long request)
+ *    POST /cam     {"game","phone","match","moment"} every 3 s    this phone can show the match (founder 12-02: the TVs
+ *                  show the phones' OWN screens, taking turns; nothing drawn for the TV). /match then carries "onAir".
+ *    POST /feed    multipart/x-mixed-replace, JPEG after JPEG     the live picture (one long request, header X-Phone),
+ *                  sent ONLY while this phone is on air
  *    POST /result  {"game","match","ended","players":[{name,place,score}],"note"}
  *    POST /free    {"match":..,"result":{..}}                     after OUR celebration: Nightlife moves on
  *  Sending the same result twice is safe (Nightlife never counts it twice), so sends repeat until a 200 comes back.
@@ -51,7 +54,8 @@ class NightlifeDoor(ctx: Context, val game: String, private val log: (String) ->
                     s.receive(p)
                     val a = String(p.data, 0, p.length, Charsets.UTF_8).trim().split('|')
                     if (a.size < 3 || a[0] != "NIGHTLIFE") continue
-                    val ip = a[1].ifEmpty { p.address.hostAddress ?: continue }
+                    val ip = a[1].ifEmpty { p.address.hostAddress ?: "" }
+                    if (ip.isEmpty()) continue
                     val port = a[2].toIntOrNull() ?: 8088
                     val b = "http://$ip:$port"
                     if (b != base) log("NIGHTLIFE found at $b")
@@ -66,7 +70,7 @@ class NightlifeDoor(ctx: Context, val game: String, private val log: (String) ->
         running = false
         try { sock?.close() } catch (_: Exception) { }; sock = null
         try { lock?.release() } catch (_: Exception) { }
-        feedStop()
+        stopOffer()
     }
 
     // ------------------------------------------------------------------ small requests
@@ -107,33 +111,73 @@ class NightlifeDoor(ctx: Context, val game: String, private val log: (String) ->
         return try { org.json.JSONObject(r.second).optString("match", "").ifEmpty { null } } catch (_: Exception) { beaconMatch }
     }
 
-    // ------------------------------------------------------------------ the live picture: one long POST /feed
+    // ------------------------------------------------------------------ offering this phone's screen to the TVs
+    /** this phone's short name for Nightlife (a player's name, or e.g. "Track") */
+    @Volatile var phone = "phone"
+    @Volatile private var offering = false
+    @Volatile private var offerMatch = ""
+    @Volatile private var onAirName: String? = null
+    /** true when /match has no "onAir" at all (an older Nightlife): then only [soloWhenOld] phones send */
+    @Volatile private var oldDoor = false
+    @Volatile var soloWhenOld = false
+    private var offerThread: Thread? = null
+
+    /** Is this phone's picture wanted right now? */
+    val onAir get() = offering && found && (if (oldDoor) soloWhenOld else onAirName == phone)
+
+    /** Start saying "this phone can show the match" (every 3 s) and following who is on air (every second). */
+    fun offer(match: String) {
+        offerMatch = match
+        if (offering) return
+        offering = true
+        feedStart()
+        offerThread = Thread {
+            var lastCam = 0L; var wasOn = false
+            while (offering) {
+                if (found) {
+                    val now = System.currentTimeMillis()
+                    if (now - lastCam > 3000) { lastCam = now; http("POST", "/cam", "{\"game\":${q(game)},\"phone\":${q(phone)},\"match\":${q(offerMatch)}}".toByteArray(Charsets.UTF_8)) }
+                    val r = http("GET", "/match", null)
+                    if (r?.first == 200) try { val j = org.json.JSONObject(r.second); oldDoor = !j.has("onAir"); onAirName = j.optString("onAir", "").ifEmpty { null } } catch (_: Exception) { }
+                    if (onAir != wasOn) { wasOn = onAir; log("NIGHTLIFE $phone " + (if (wasOn) "ON AIR" else "off air")) }
+                }
+                Thread.sleep(1000)
+            }
+        }.apply { isDaemon = true; start() }
+    }
+    fun stopOffer() { offering = false; offerThread = null; onAirName = null; feedStop() }
+
+    /** A big moment seen best from this phone: Nightlife puts it on air at once. */
+    fun moment() { if (!offering) return; val m = offerMatch; Thread { http("POST", "/cam", "{\"game\":${q(game)},\"phone\":${q(phone)},\"match\":${q(m)},\"moment\":true}".toByteArray(Charsets.UTF_8)); log("NIGHTLIFE $phone big moment") }.apply { isDaemon = true; start() } }
+
+    // ------------------------------------------------------------------ the live picture: one long POST /feed while on air
     private val nextFrame = AtomicReference<ByteArray?>(null)
     @Volatile private var feeding = false
     private var feedThread: Thread? = null
     @Volatile var framesSent = 0; private set
 
     /** Hand over the newest JPEG; only the newest waiting one is sent (old ones are dropped, never queued). */
-    fun frame(jpeg: ByteArray) { nextFrame.set(jpeg) }
+    fun frame(jpeg: ByteArray) { if (onAir) nextFrame.set(jpeg) }
 
-    fun feedStart() {
+    private fun feedStart() {
         if (feeding) return
         feeding = true
         feedThread = Thread {
             var opened = 0
             while (feeding) {
                 val b = base
-                if (b == null || !found) { Thread.sleep(500); continue }
+                if (b == null || !onAir || nextFrame.get() == null) { Thread.sleep(100); continue }
                 var c: HttpURLConnection? = null
                 try {
                     c = URL("$b/feed").openConnection() as HttpURLConnection
                     c.connectTimeout = 2500; c.readTimeout = 4000; c.requestMethod = "POST"; c.doOutput = true
                     c.setRequestProperty("Content-Type", "multipart/x-mixed-replace; boundary=frame")
+                    c.setRequestProperty("X-Phone", phone)
                     c.setChunkedStreamingMode(0)
                     val out: OutputStream = c.outputStream
-                    opened++; log("NIGHTLIFE live picture opened (#$opened)")
+                    opened++; log("NIGHTLIFE $phone live picture opened (#$opened)")
                     var last = System.currentTimeMillis()
-                    while (feeding) {
+                    while (feeding && onAir) {
                         val f = nextFrame.getAndSet(null)
                         if (f == null) {
                             if (System.currentTimeMillis() - last > 8000) break   // the door closes after 10 s of nothing: start a fresh request
@@ -152,7 +196,7 @@ class NightlifeDoor(ctx: Context, val game: String, private val log: (String) ->
         }.apply { isDaemon = true; start() }
     }
 
-    fun feedStop() { feeding = false; feedThread = null }
+    private fun feedStop() { feeding = false; feedThread = null; nextFrame.set(null) }
 
     private fun q(s: String) = org.json.JSONObject.quote(s)
 }

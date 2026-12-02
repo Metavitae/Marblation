@@ -27,8 +27,6 @@ class LabActivity : Activity() {
         col.addView(Look.text(this, "Race rules and this phone, checked with the app's real code.", 14f, false, 0xCCFFFFFF.toInt()))
         val sv = ScrollView(this).apply { addView(col); background = GradientDrawable(GradientDrawable.Orientation.TOP_BOTTOM, intArrayOf(0xFF1A1C26.toInt(), 0xFF0B0B0F.toInt())) }
         setContentView(sv)
-        // the TV view for the bar's TVs (Nightlife); normally Nightlife opens it on the MC's phone
-        col.addView(Look.button(this, if (Prefs.spanish(this)) "📺 Vista para la tele" else "📺 TV view") { startActivity(android.content.Intent(this, WatchActivity::class.java)) }, lp(16f))
         line("Running…", null)
         Thread {
             val res = Tests().run()
