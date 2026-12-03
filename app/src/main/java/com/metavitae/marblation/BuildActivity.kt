@@ -83,6 +83,17 @@ class BuildActivity : Activity(), GLSurfaceView.Renderer {
     private var saving: Pair<String, String>? = null
     private var savingAt = 0L
     private var placeBitmap: android.graphics.Bitmap? = null; private var placeWidth = 0f
+    // founder 12-02 route 2: TWO pictures per room; the track's turn comes from the line between them (a small picture alone tilts it)
+    private var pic2Bitmap: android.graphics.Bitmap? = null; private var pic2Width = 0f
+    @Volatile private var twoPics = false           // this room is remembered by two pictures
+    @Volatile private var teachSecond = false       // the second picture is being photographed/learned
+    private val steadyAt = HashMap<String, Long>(); private val seenRun = HashMap<String, Int>()
+    /** a room frame from two pictures: at picture 1, its x axis level and pointing at picture 2 */
+    private fun pairRef(a: Pose, b: Pose): Pose {
+        val dx = b.tx() - a.tx(); val dz = b.tz() - a.tz(); val th = kotlin.math.atan2(-dz, dx)
+        return Pose(a.translation, floatArrayOf(0f, kotlin.math.sin(th / 2f), 0f, kotlin.math.cos(th / 2f)))
+    }
+    private fun flat(a: Pose, b: Pose) = kotlin.math.hypot(b.tx() - a.tx(), b.tz() - a.tz())
     private lateinit var saveBtn: TextView; private lateinit var fallbackBtn: TextView
     private lateinit var keepBtn: TextView; private lateinit var removeBtn: TextView; private lateinit var cancelBtn: TextView
 
@@ -160,16 +171,16 @@ class BuildActivity : Activity(), GLSurfaceView.Renderer {
 
     /** Step 1 of a new track: what this place has to remember the room by */
     private fun teachRoom() {
-        teachStep = true; teaching = false; markMode = false; setBtn.text = "Set it"; showRoomBtn(null); stepFocus(false); overlay.postInvalidate()
+        teachStep = true; teaching = false; teachSecond = false; twoPics = false; pic2Bitmap = null; markMode = false; setBtn.text = "Set it"; showRoomBtn(null); stepFocus(false); overlay.postInvalidate()
         Diary.note(this, "ROOM step shown")
         showPanel(if (es) "Paso 1 · cómo recordar este cuarto" else "Step 1 · how to remember this room",
             if (es) "Si sales de la app, el teléfono pierde el cuarto. Elige lo que tiene este lugar: con una mirada, la pista regresa." else "If you leave the app, the phone loses the room. Pick what this place has: one look at it brings the track back.",
-            (if (es) "🖼 Un cuadro, póster o letrero" else "🖼 A picture, poster or sign") to { closePanel(); photoStep() },
-            (if (es) "🃏 La tarjeta de Marblation, fija en un lugar" else "🃏 The Marblation card, fixed in place") to { closePanel(); cardStep() },
+            (if (es) "🖼 Un cuadro, póster o letrero" else "🖼 A picture, poster or sign") to { closePanel(); roomChoicePhoto = true; photoStep() },
+            (if (es) "🃏 La tarjeta de Marblation, fija en un lugar" else "🃏 The Marblation card, fixed in place") to { closePanel(); roomChoicePhoto = false; cardStep() },
             (if (es) "No hay nada: saltar" else "Nothing here: skip") to { closePanel(); teachStep = false; Diary.note(this, "ROOM skipped"); say(if (es) "WALT  Sin imagen: si sales de la app, se pierde la pista. Empieza con la línea de salida." else "WALT  No picture: leaving the app loses the track. Start with the start line.") })
     }
     private fun photoStep() {
-        teachImg = "place"; markMode = true; stepFocus(true)
+        teachImg = "place"; markMode = true; stepFocus(true); ui.post { snapBtn.text = if (es) "📸 Recordar la imagen 1" else "📸 Remember picture 1" }
         say(if (es) "WALT  Llena el cuadro con algo plano y con detalle (cuadro, póster, menú, letrero) y toca 📸." else "WALT  Fill the square with something flat and detailed (a painting, poster, menu, sign) and tap 📸.")
         showRoomBtn(if (es) "← Otra opción" else "← Other choice") { teachRoom() }
         overlay.postInvalidate(); Diary.note(this, "ROOM photo chosen")
@@ -199,6 +210,36 @@ class BuildActivity : Activity(), GLSurfaceView.Renderer {
         ui.post { refreshCounter() }
     }
 
+    private var roomChoicePhoto = false
+    @Volatile private var halfSaid = false
+    /** second picture not available: the room is remembered by picture 1 alone (as before) */
+    private fun oneOnly() {
+        teachSecond = false; teaching = false; markMode = false; teachStep = false; roomPic = true; roomImg = "place"; twoPics = false
+        markerPose["place"]?.let { picRef = upright(it) }
+        Diary.note(this, "ROOM only one picture here")
+        showRoomBtn(null); stepFocus(false)
+        ui.post { setBtn.text = "Set it"; overlay.postInvalidate(); say(if (es) "WALT  Con una sola imagen la pista puede volver un poco movida. Ahora, la línea de salida." else "WALT  With one picture the track may come back a little off. Now, the start line.") }
+    }
+    private fun welcomeBack(half: Boolean = false) {
+        val sub = if (twoPics) (if (half) (if (es) "¡Una ✓! Ahora mira la otra imagen." else "One ✓! Now look at the other picture.")
+            else (if (es) "Mira las dos imágenes del cuarto, una y luego la otra. La pista vuelve en su lugar." else "Look at both of the room's pictures, one then the other. The track comes back in place."))
+            else (if (es) "Mira ${roomThing()} desde unos ${distText(lookDist)}. La pista regresa en cuanto el teléfono la vea." else "Look at ${roomThing()} from about ${distText(lookDist)}. The track comes back as soon as the phone sees it.")
+        showPanel(if (es) "¡Bienvenido de vuelta!" else "Welcome back!", sub,
+            (if (es) "¿No la encuentras? Deja la pista como está" else "Can't find it? Keep the track as it is") to {
+                relocating = false; closePanel(); Diary.note(this, "FIND gave up after %.0f s: track kept as it was".format((System.currentTimeMillis() - relocFrom) / 1000f))
+            })
+    }
+    /** GL thread: both pictures seen steadily after coming back */
+    private fun relocatedPair(a: Pose, b: Pose) {
+        val nr = pairRef(a, b); val or = oldRef ?: run { relocating = false; return }
+        fix = nr.compose(or.inverse()).let { t -> fix?.let { t.compose(it) } ?: t }
+        picRef = nr; relocating = false
+        for (sp in spots) { sp.anchor?.detach(); sp.anchor = null; sp.drifted = false }
+        Diary.note(this, "ROOM back from both pictures in %.1f s (mode $mode)".format((System.currentTimeMillis() - relocFrom) / 1000f))
+        closePanel()
+        ui.post { say(if (es) "CHUY  ¡Ahí está el cuarto! La pista volvió." else "CHUY  There's the room! The track is back.") }
+    }
+
     /** GL thread: the picture is seen steadily after coming back */
     private fun relocated(seen: Pose) {
         val nr = upright(seen); val or = oldRef ?: run { relocating = false; return }
@@ -216,6 +257,7 @@ class BuildActivity : Activity(), GLSurfaceView.Renderer {
         val db = AugmentedImageDatabase(s)
         try { assets.open("start_card.png").use { db.addImage("card", android.graphics.BitmapFactory.decodeStream(it), 0.15f) } } catch (e: Exception) { Diary.note(this, "CARD image refused: $e") }
         placeBitmap?.let { b -> try { db.addImage("place", b, placeWidth) } catch (e: Exception) { Diary.note(this, "PLACE marker refused: $e") } }
+        pic2Bitmap?.let { b -> try { db.addImage("place2", b, pic2Width) } catch (e: Exception) { Diary.note(this, "PLACE 2 marker refused: $e") } }
         return db
     }
     private fun reloadImages() { val s = session ?: return; val c = arConfig ?: return; gl.queueEvent { try { s.pause(); c.augmentedImageDatabase = images(s); s.configure(c); s.resume() } catch (e: Exception) { Diary.note(this, "IMAGES reload failed: $e") } } }
@@ -323,6 +365,14 @@ class BuildActivity : Activity(), GLSurfaceView.Renderer {
                 Diary.note(this, "MARK refused (not enough detail): $e")
                 ui.post { say(if (es) "WALT  Ese lugar no tiene suficiente detalle. Prueba un póster, un letrero o una pared con dibujos." else "WALT  That spot hasn't enough detail. Try a poster, a sign or a patterned wall.") }
                 return
+            }
+            if (teachStep && teachSecond) {
+                pic2Bitmap = bmp; pic2Width = width; teachImg = "place2"
+                markMode = false; teaching = true; teachAt = System.currentTimeMillis(); picSeen = 0
+                lookDist = maxOf(lookDist, (width * 3.5f).coerceIn(0.4f, 2.5f))
+                Diary.note(this, "ROOM picture 2 photographed: %.2f m wide at %.1f m, learning".format(width, d))
+                ui.post { snapBtn.visibility = View.GONE; say(if (es) "WALT  Sigue apuntándole un momento, sin moverte…" else "WALT  Keep pointing at it a moment, hold still…") }
+                overlay.postInvalidate(); reloadImages(); return
             }
             placeBitmap = bmp; placeWidth = width
             if (teachStep) {
@@ -689,11 +739,7 @@ class BuildActivity : Activity(), GLSurfaceView.Renderer {
         if (needReloc && oldRef != null) {
             needReloc = false; relocating = true; relocFrom = System.currentTimeMillis(); picSeen = 0
             Diary.note(this, "FIND the room's picture (back in the app, mode $mode)")
-            showPanel(if (es) "¡Bienvenido de vuelta!" else "Welcome back!",
-                if (es) "Mira ${roomThing()} desde unos ${distText(lookDist)}. La pista regresa en cuanto el teléfono la vea." else "Look at ${roomThing()} from about ${distText(lookDist)}. The track comes back as soon as the phone sees it.",
-                (if (es) "¿No la encuentras? Deja la pista como está" else "Can't find it? Keep the track as it is") to {
-                    relocating = false; closePanel(); Diary.note(this, "FIND gave up after %.0f s: track kept as it was".format((System.currentTimeMillis() - relocFrom) / 1000f))
-                })
+            halfSaid = false; welcomeBack()
         }
         gl.onResume()
         link.open()
@@ -704,7 +750,7 @@ class BuildActivity : Activity(), GLSurfaceView.Renderer {
     override fun onPause() {
         // Google AR loses its map when the app is left: remember where the room's picture was in this one
         if (roomPic && spots.isNotEmpty() && (picRef != null || needReloc || relocating)) { if (!needReloc && !relocating) oldRef = picRef; needReloc = true; relocating = false; Diary.note(this, "app left during $mode: the room's picture will bring the track back") }
-        markerPose.clear(); markerAt.clear(); picSeen = 0; picRef = null
+        markerPose.clear(); markerAt.clear(); picSeen = 0; picRef = null; steadyAt.clear(); seenRun.clear()
         if (mode == Mode.RACE) race?.let { Diary.note(this, raceReport(it, (System.currentTimeMillis() - raceT0) / 1000f, false)) }; super.onPause(); gl.onPause(); session?.pause(); ui.removeCallbacks(hello); door.stopOffer(); talk?.stop(); music.stopTune() }
     override fun onDestroy() { if (live?.get() === this) live = null; super.onDestroy(); session?.close(); talk?.shutdown(); music.release(); link.close(); door.close(); share.close() }
     override fun onRequestPermissionsResult(rc: Int, p: Array<out String>, r: IntArray) { super.onRequestPermissionsResult(rc, p, r); if (r.firstOrNull() == PackageManager.PERMISSION_GRANTED) recreate() else say("The camera is needed to point at places in the bar.") }
@@ -762,16 +808,44 @@ class BuildActivity : Activity(), GLSurfaceView.Renderer {
             var placeNow = false
             val watch = if (teaching) teachImg else roomImg
             for (img in frame.getUpdatedTrackables(AugmentedImage::class.java))
-                if (img.trackingState == TrackingState.TRACKING && img.trackingMethod == AugmentedImage.TrackingMethod.FULL_TRACKING) { markerPose[img.name] = img.centerPose; markerAt[img.name] = System.currentTimeMillis(); if (img.name == watch) placeNow = true }
+                if (img.trackingState == TrackingState.TRACKING && img.trackingMethod == AugmentedImage.TrackingMethod.FULL_TRACKING) { markerPose[img.name] = img.centerPose; markerAt[img.name] = System.currentTimeMillis(); if (img.name == watch) placeNow = true
+                    val r = (seenRun[img.name] ?: 0) + 1; seenRun[img.name] = r; if (r >= 10) steadyAt[img.name] = System.currentTimeMillis() }
+            for (k in seenRun.keys.toList()) if ((markerAt[k] ?: 0L) < System.currentTimeMillis() - 300) seenRun[k] = 0
             picSeen = if (placeNow) picSeen + 1 else 0
+            if (twoPics && relocating) {
+                val a = steadyAt["place"] ?: 0L; val b = steadyAt["place2"] ?: 0L
+                if (a > relocFrom && b > relocFrom) { val pa = markerPose["place"]; val pb = markerPose["place2"]; if (pa != null && pb != null) relocatedPair(pa, pb) }
+                else if ((a > relocFrom) != (b > relocFrom) && !halfSaid) { halfSaid = true; welcomeBack(true) }
+            } else if (twoPics && roomPic && !relocating && !teaching) {
+                val pa = markerPose["place"]; val pb = markerPose["place2"]; if (pa != null && pb != null) picRef = pairRef(pa, pb)
+            }
             if (picSeen >= 12) markerPose[watch]?.let { pp ->
-                if (teaching && (markerAt[watch] ?: 0L) > teachAt) {
+                if (teaching && teachImg == "place" && (markerAt[watch] ?: 0L) > teachAt && placeBitmap != null && teachStep && !teachSecond && roomChoicePhoto) {
+                    // picture 1 learned: now picture 2
+                    teaching = false; teachSecond = true; markMode = true
+                    Diary.note(this, "ROOM picture 1 learned in %.1f s, asking for picture 2".format((System.currentTimeMillis() - teachAt) / 1000f))
+                    ui.post { music.set(); snapBtn.text = if (es) "📸 Recordar la imagen 2" else "📸 Remember picture 2"; snapBtn.visibility = View.VISIBLE; overlay.postInvalidate()
+                        say(if (es) "CHUY  ¡Imagen 1 ✓! Ahora otra en otro lado del cuarto, a más de un metro de la primera." else "CHUY  Picture 1 ✓! Now another one on a different side of the room, more than a metre from the first.") }
+                    showRoomBtn(if (es) "Aquí solo hay una imagen" else "There's only one picture here") { oneOnly() }
+                } else if (teaching && teachImg == "place2" && (markerAt[watch] ?: 0L) > teachAt) {
+                    val pa = markerPose["place"]
+                    if (pa == null || flat(pa, pp) < 1f) {
+                        teaching = false; markMode = true; pic2Bitmap = null; reloadImages()
+                        Diary.note(this, "ROOM picture 2 too close to picture 1 (%.2f m): asked for another".format(if (pa == null) 0f else flat(pa, pp)))
+                        ui.post { snapBtn.visibility = View.VISIBLE; say(if (es) "WALT  Esa está muy cerca de la primera. Elige una a más de un metro." else "WALT  That one is too close to the first. Pick one more than a metre away.") }
+                    } else {
+                        teaching = false; teachStep = false; teachSecond = false; twoPics = true; roomPic = true; roomImg = "place"; picRef = pairRef(pa, pp)
+                        Diary.note(this, "ROOM two pictures learned, %.1f m apart (look again from about %.1f m)".format(flat(pa, pp), lookDist))
+                        showRoomBtn(null); stepFocus(false)
+                        ui.post { setBtn.text = "Set it"; overlay.postInvalidate(); music.set(); say(if (es) "CHUY  ¡Las dos ✓! Si sales de la app, mira las dos y la pista vuelve en su lugar. Ahora, la línea de salida." else "CHUY  Both ✓! If you leave the app, look at both and the track comes back in place. Now, the start line.") }
+                    }
+                } else if (teaching && (markerAt[watch] ?: 0L) > teachAt) {
                     teaching = false; teachStep = false; roomPic = true; roomImg = teachImg; picRef = upright(pp); if (roomImg == "card") lookDist = 0.6f
                     Diary.note(this, "ROOM ${roomImg} learned in %.1f s (look again from about %.1f m)".format((System.currentTimeMillis() - teachAt) / 1000f, lookDist))
                     showRoomBtn(null); stepFocus(false)
                     ui.post { setBtn.text = "Set it"; overlay.postInvalidate(); music.set(); say(if (es) "CHUY  ¡Recordada ✓! Para traer la pista de vuelta, mírala a unos ${distText(lookDist)}. Ahora, la línea de salida." else "CHUY  Remembered ✓! To bring the track back, look at it from about ${distText(lookDist)}. Now, the start line.") }
-                } else if (relocating && (markerAt[watch] ?: 0L) > relocFrom) relocated(pp)
-                else if (roomPic && !relocating) picRef = upright(pp)
+                } else if (relocating && !twoPics && (markerAt[watch] ?: 0L) > relocFrom) relocated(pp)
+                else if (roomPic && !relocating && !twoPics) picRef = upright(pp)
                 Unit
             }
             if (relocating) {   // the track stays hidden until the picture is seen; a race keeps its own clock meanwhile
