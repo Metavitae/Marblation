@@ -52,7 +52,20 @@ class MainActivity : Activity() {
         if (ar && saved.isNotEmpty()) col.addView(Look.button(this, (if (es) "Pistas guardadas" else "Saved tracks") + " (${saved.size})") {
             // founder 12-03: a track needs a name, or at least its theme and the date ("Room · Track 4" said nothing)
             val items = saved.map { Tracks.label(it, es) + "\n" + "${it.venue} · ${it.pieces.size} " + (if (es) "piezas" else "pieces") + when (it.ref) { "place" -> " · 📸"; "pair" -> " · 📸📸"; "card" -> " · 🃏"; else -> "" } }.toTypedArray()
-            android.app.AlertDialog.Builder(this).setTitle(if (es) "¿Qué pista?" else "Which track?").setItems(items) { _, i ->
+            // 3. each track its own block, with room between them (founder 12-03: the list ran together)
+            val pad = Look.dpi(this, 14f)
+            val adapter = object : android.widget.ArrayAdapter<String>(this, android.R.layout.simple_list_item_1, items) {
+                override fun getView(pos: Int, cv: android.view.View?, parent: android.view.ViewGroup): android.view.View =
+                    (super.getView(pos, cv, parent) as android.widget.TextView).apply {
+                        val two = items[pos].split("\n", limit = 2)
+                        text = android.text.SpannableString(items[pos]).apply {
+                            setSpan(android.text.style.StyleSpan(android.graphics.Typeface.BOLD), 0, two[0].length, 0)
+                            if (two.size > 1) { setSpan(android.text.style.RelativeSizeSpan(0.85f), two[0].length, items[pos].length, 0); setSpan(android.text.style.ForegroundColorSpan(0xAAFFFFFF.toInt()), two[0].length, items[pos].length, 0) }
+                        }
+                        setPadding(pad + pad / 2, pad, pad, pad)
+                    }
+            }
+            android.app.AlertDialog.Builder(this).setTitle(if (es) "¿Qué pista?" else "Which track?").setAdapter(adapter) { _, i ->
                 startActivity(Intent(this, BuildActivity::class.java).putExtra("venue", saved[i].venue).putExtra("track", saved[i].name)) }.show()
         }, lpw(12f))
 

@@ -34,12 +34,15 @@ class NightlifeDoor(ctx: Context, val game: String, private val log: (String) ->
     private var sock: DatagramSocket? = null
     @Volatile private var running = false
     /** "http://ip:port", or null while Nightlife has not been heard */
-    @Volatile var base: String? = null; private set
+    @Volatile private var ownBase: String? = null
+    /** a second name on the same phone (e.g. "Marblation cam") uses the first door's console instead of listening itself */
+    @Volatile var source: NightlifeDoor? = null
+    val base: String? get() = source?.base ?: ownBase
     /** the live match id from the last call-out, or null between matches */
     @Volatile var beaconMatch: String? = null; private set
     @Volatile private var heardAt = 0L
     private val others = HashSet<String>()
-    val found get() = base != null && System.currentTimeMillis() - heardAt < 6000
+    val found: Boolean get() = source?.found ?: (ownBase != null && System.currentTimeMillis() - heardAt < 6000)
 
     fun open() {
         if (running) return
@@ -61,9 +64,9 @@ class NightlifeDoor(ctx: Context, val game: String, private val log: (String) ->
                     val b = "http://$ip:$port"
                     // one bar, one console: keep the first door heard; switch only if it has gone quiet (test 12-02: a second
                     // Nightlife on the track phone itself made the door flip between two consoles)
-                    if (base != null && b != base && System.currentTimeMillis() - heardAt < 6000) { if (others.add(b)) log("NIGHTLIFE also heard at $b (kept ${base})"); continue }
-                    if (b != base) log("NIGHTLIFE found at $b")
-                    base = b; heardAt = System.currentTimeMillis()
+                    if (ownBase != null && b != ownBase && System.currentTimeMillis() - heardAt < 6000) { if (others.add(b)) log("NIGHTLIFE also heard at $b (kept ${ownBase})"); continue }
+                    if (b != ownBase) log("NIGHTLIFE found at $b")
+                    ownBase = b; heardAt = System.currentTimeMillis()
                     beaconMatch = a.getOrNull(3)?.takeIf { it.isNotEmpty() && it != "-" }
                 }
             } catch (e: Exception) { if (running) log("NIGHTLIFE listener stopped: ${e.javaClass.simpleName}") }
@@ -113,6 +116,19 @@ class NightlifeDoor(ctx: Context, val game: String, private val log: (String) ->
         val r = http("GET", "/code?c=" + java.net.URLEncoder.encode(code, "UTF-8"), null) ?: return null
         if (r.first != 200) return null
         return try { org.json.JSONObject(r.second).let { if (it.has("ok")) it.getBoolean("ok") else null } } catch (_: Exception) { null }
+    }
+
+    /** GET /match as it is: {} between matches, or {"match","game","label",...}. Null when the door can't be reached. Off the main thread. */
+    fun askMatch(): org.json.JSONObject? {
+        val r = http("GET", "/match", null) ?: return null
+        if (r.first != 200) return null
+        return try { org.json.JSONObject(r.second) } catch (_: Exception) { null }
+    }
+
+    /** "This game is ready, the MC may start it" (founder 12-03: at the bar, games start when the MC says so). One POST; call every 3 s. */
+    fun ready(players: List<String>) {
+        val arr = org.json.JSONArray(); for (p in players) arr.put(p)
+        http("POST", "/ready", "{\"game\":${q(game)},\"phone\":${q(phone)},\"players\":$arr}".toByteArray(Charsets.UTF_8))
     }
 
     fun join(name: String) = send("/join", "{\"game\":${q(game)},\"name\":${q(name)}}")

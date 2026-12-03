@@ -118,8 +118,11 @@ class BuildActivity : Activity(), GLSurfaceView.Renderer {
         buildBox.visibility = if (racePage) View.GONE else View.VISIBLE
         raceBox.visibility = if (racePage) View.VISIBLE else View.GONE
         if (tray.visibility == View.VISIBLE) nudges.visibility = if (racePage) View.GONE else View.VISIBLE
-        buildTab.background = if (racePage) Look.glass(this, 18f) else Look.glass(this, 18f, 0x40FF3D7F, Look.HOT)
-        raceTab.background = if (racePage) Look.glass(this, 18f, 0x40FF3D7F, Look.HOT) else Look.glass(this, 18f)
+        // the chosen page: bright white glass and bold; the other one quiet (founder 12-03: two pinks competed with Set it / Race!)
+        for ((tab, on) in listOf(buildTab to !racePage, raceTab to racePage)) {
+            tab.background = if (on) Look.glass(this, 18f, 0x40FFFFFF, 0xE6FFFFFF.toInt()) else Look.glass(this, 18f)
+            tab.alpha = if (on) 1f else 0.7f; tab.paint.isFakeBoldText = on; tab.invalidate()
+        }
         refreshCounter(); overlay.postInvalidate()
     }
     private lateinit var results: LinearLayout
@@ -501,6 +504,12 @@ class BuildActivity : Activity(), GLSurfaceView.Renderer {
     // Nightlife (the bar's console): sign-ups and the race result go through its door on the bar's wifi
     private lateinit var door: NightlifeDoor
     private lateinit var share: ScreenShare
+    /** Marblation's own drawn camera for the TVs, one more view in Nightlife's turns (founder 12-03 "2 and 3") */
+    private lateinit var camDoor: NightlifeDoor
+    private lateinit var tvCam: TvCam
+    /** at the bar the MC starts the race (founder 12-03): waiting for Nightlife's Start, or a race the MC started */
+    @Volatile private var waitingMC = false
+    @Volatile private var mcRace = false
     private var matchId = ""
     private var raceMsg: Array<String>? = null
     private val joined = HashMap<Int, String>()
@@ -537,6 +546,8 @@ class BuildActivity : Activity(), GLSurfaceView.Renderer {
         link.onMessage = { parts, from -> ui.post { onLink(parts, from) } }
         door = NightlifeDoor(this, ForNightlife.GAME) { Diary.note(this, it) }.apply { phone = "Track"; soloWhenOld = true }
         share = ScreenShare(door)
+        camDoor = NightlifeDoor(this, ForNightlife.GAME) { Diary.note(this, it) }.apply { phone = "Marblation cam"; source = door }
+        tvCam = TvCam(stage, camDoor) { es }
         buildUi()
         val loading = intent.getStringExtra("venue")?.let { v -> Tracks.find(this, v, intent.getStringExtra("track") ?: "")?.also { startLoad(it) } }
         if (loading == null) ui.postDelayed({ if (spots.isEmpty()) teachRoom() }, 900)
@@ -627,7 +638,7 @@ class BuildActivity : Activity(), GLSurfaceView.Renderer {
         buildBox.addView(moveRow, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply { topMargin = Look.dpi(this@BuildActivity, 10f) })
         testBtn = Look.button(this, if (es) "Probar" else "Test roll") { testRoll() }
         setBtn = Look.button(this, "Set it", main = true) { setRequest = true }.apply { textSize = 20f }
-        raceBtn = Look.button(this, if (es) "¡Arranquen!" else "Race!", main = true) { startRace() }.apply { textSize = 20f }
+        raceBtn = Look.button(this, if (es) "¡Arranquen!" else "Race!", main = true) { raceTapped() }.apply { textSize = 20f }
         buildBox.addView(setBtn, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, Look.dpi(this, 60f)).apply { topMargin = Look.dpi(this@BuildActivity, 12f) })
         raceInfo = Look.text(this, "", 13f)
         raceBox.addView(raceInfo)
@@ -772,7 +783,8 @@ class BuildActivity : Activity(), GLSurfaceView.Renderer {
         if (::raceInfo.isInitialized) raceInfo.text = when {
             spots.isEmpty() -> if (es) "Todavía no hay pista: en 🔨 Construir, pon la línea de salida." else "No track yet: on 🔨 Build, set the start line."
             !ready -> (if (es) "Aún no está lista: " else "Not ready yet: ") + (r?.problems?.firstOrNull() ?: (if (es) "cierra la vuelta o pon la campana." else "close the loop or place the bell."))
-            else -> (if (es) "${spots.size} piezas · %.1f m · lista para correr" else "${spots.size} pieces · %.1f m · ready to race").format(len)
+            else -> (if (es) "${spots.size} piezas · %.1f m · lista para correr" else "${spots.size} pieces · %.1f m · ready to race").format(len) +
+                (if (door.found) (if (es) " · en el bar arranca el MC" else " · at the bar, the MC starts it") else "")
         }
         testBtn.alpha = if ((r?.px?.size ?: 0) > 2) 1f else 0.45f
     }
@@ -854,11 +866,17 @@ class BuildActivity : Activity(), GLSurfaceView.Renderer {
         // Google AR loses its map when the app is left: remember where the room's picture was in this one
         if (roomPic && spots.isNotEmpty() && (picRef != null || needReloc || relocating)) { if (!needReloc && !relocating) oldRef = picRef; needReloc = true; relocating = false; Diary.note(this, "app left during $mode: the room's picture will bring the track back") }
         markerPose.clear(); markerAt.clear(); picSeen = 0; picRef = null; steadyAt.clear(); seenRun.clear()
-        if (mode == Mode.RACE) race?.let { Diary.note(this, raceReport(it, (System.currentTimeMillis() - raceT0) / 1000f, false)) }; super.onPause(); gl.onPause(); session?.pause(); ui.removeCallbacks(hello); door.stopOffer(); talk?.stop(); music.stopTune() }
-    override fun onDestroy() { if (live?.get() === this) live = null; super.onDestroy(); session?.close(); talk?.shutdown(); music.release(); link.close(); door.close(); share.close() }
+        if (mode == Mode.RACE) race?.let { Diary.note(this, raceReport(it, (System.currentTimeMillis() - raceT0) / 1000f, false)) }; super.onPause(); gl.onPause(); session?.pause(); ui.removeCallbacks(hello); door.stopOffer(); camDoor.stopOffer(); stopWait(false); talk?.stop(); music.stopTune() }
+    override fun onDestroy() { if (live?.get() === this) live = null; super.onDestroy(); session?.close(); talk?.shutdown(); music.release(); link.close(); door.close(); share.close(); camDoor.stopOffer(); tvCam.close() }
     override fun onRequestPermissionsResult(rc: Int, p: Array<out String>, r: IntArray) { super.onRequestPermissionsResult(rc, p, r); if (r.firstOrNull() == PackageManager.PERMISSION_GRANTED) recreate() else say("The camera is needed to point at places in the bar.") }
 
-    private val hello = object : Runnable { override fun run() { link.broadcast("HELLO", mode.name); ui.postDelayed(this, 2000) } }
+    private val hello = object : Runnable { override fun run() { link.broadcast("HELLO", mode.name); paintRaceBtn(); ui.postDelayed(this, 2000) } }
+    /** at the bar Race! becomes "Ready for the MC" (the MC's Start begins it); at home it races at once */
+    private fun paintRaceBtn() {
+        if (!::raceBtn.isInitialized) return
+        val t = if (door.found) (if (es) "Lista · el MC arranca" else "Ready · MC starts it") else (if (es) "¡Arranquen!" else "Race!")
+        if (raceBtn.text.toString() != t) { raceBtn.text = t; raceBtn.textSize = if (door.found) 17f else 20f }
+    }
 
     private fun onLink(parts: List<String>, from: java.net.InetAddress) {
         // a TV view (or fan) that opened mid-race asks for the race it missed
@@ -878,6 +896,7 @@ class BuildActivity : Activity(), GLSurfaceView.Renderer {
     }
 
     override fun onSurfaceCreated(g: GL10?, c: EGLConfig?) {
+        tvCam.lostContext()
         GLES20.glClearColor(0f, 0f, 0f, 1f)
         val t = IntArray(1); GLES20.glGenTextures(1, t, 0); tex = t[0]
         GLES20.glBindTexture(GLES11Ext.GL_TEXTURE_EXTERNAL_OES, tex)
@@ -995,6 +1014,7 @@ class BuildActivity : Activity(), GLSurfaceView.Renderer {
                     val t = if (mode == Mode.DONE) rc.duration else (now - raceT0) / 1000f
                     stage.drawMarbles(rc, t, view, proj, camPos, picked = fanPicks.keys.firstOrNull() ?: -1)
                     if (mode == Mode.RACE) ui.post { raceTick(t) }
+                    tvCam.maybeRender(rc, (now - raceT0) / 1000f, w, h) { stage.shade.setEnv(tex, uvArr, w, h) }
                 }
                 else -> {}
             }
@@ -1122,10 +1142,17 @@ class BuildActivity : Activity(), GLSurfaceView.Renderer {
     private fun endTest() { if (mode == Mode.TEST) mode = Mode.BUILD }
 
     // ---------- the race ----------
-    private fun startRace() {
-        if (relocating || teachStep) { Diary.note(this, "RACE tapped while ${if (relocating) "finding the room" else "on the room step"}: ignored"); return }
-        val r0 = route ?: return
-        if (!r0.ready()) { say("WALT  " + (r0.problems.firstOrNull() ?: "Place the start line, then close the loop or place the bell.")); return }
+    /** Race! at home starts the race; at the bar (Nightlife heard) it tells the console "Marblation is ready" and waits for the MC. */
+    private fun raceTapped() {
+        if (!door.found) { startRace(); return }
+        if (!canRace()) return
+        beginWait()
+    }
+
+    private fun canRace(): Boolean {
+        if (relocating || teachStep) { Diary.note(this, "RACE tapped while ${if (relocating) "finding the room" else "on the room step"}: ignored"); return false }
+        val r0 = route ?: return false
+        if (!r0.ready()) { say("WALT  " + (r0.problems.firstOrNull() ?: "Place the start line, then close the loop or place the bell.")); return false }
         val blinking = spots.withIndex().filter { it.value.drifted }.map { it.index + 1 }
         if (blinking.isNotEmpty() && System.currentTimeMillis() > raceAnywayUntil) {
             raceAnywayUntil = System.currentTimeMillis() + 5000
@@ -1134,8 +1161,67 @@ class BuildActivity : Activity(), GLSurfaceView.Renderer {
                 blinking.size == 1 -> if (es) "La pieza ${blinking[0]} parpadea" else "Piece ${blinking[0]} is blinking"
                 else -> if (es) "Las piezas ${blinking.dropLast(1).joinToString()} y ${blinking.last()} parpadean" else "Pieces ${blinking.dropLast(1).joinToString()} and ${blinking.last()} are blinking" }
             say(if (es) "WALT  $which: Google AR perdió su lugar. Toca una en 🔨 Construir para moverla, o toca otra vez para correr así." else "WALT  $which: Google AR lost their spot. Tap one on 🔨 Build to move it, or tap again to race anyway.")
-            Diary.note(this, "RACE tapped with blinking pieces $blinking"); return
+            Diary.note(this, "RACE tapped with blinking pieces $blinking"); return false
         }
+        return true
+    }
+
+    // ---- at the bar: wait for the MC's Start on Nightlife (founder 12-03: "The games connected to NL should start when the MC says so")
+    private var waitThread: Thread? = null
+    private fun beginWait() {
+        if (waitingMC) return
+        waitingMC = true
+        Diary.note(this, "NIGHTLIFE waiting for the MC: /ready every 3 s from Track")
+        showPanel(if (es) "Esperando al MC" else "Waiting for the MC",
+            if (es) "La consola del bar ya dice «Marblation está lista». La carrera arranca cuando el MC toca Start." else "The bar's console now says \"Marblation is ready\". The race starts when the MC taps Start.",
+            (if (es) "Cancelar" else "Cancel") to { stopWait(true) })
+        val t = Thread {
+            var lastReady = 0L
+            while (waitingMC) {
+                val now = System.currentTimeMillis()
+                if (now - lastReady > 3000) { lastReady = now; door.ready(fanPicks.values.filter { it.isNotEmpty() }) }
+                val m = door.askMatch()
+                if (m != null && m.optString("game") == ForNightlife.GAME && m.optString("match").isNotEmpty()) {
+                    val id = m.optString("match"); val label = m.optString("label")
+                    ui.post { if (waitingMC) { waitingMC = false; closePanel(); Diary.note(this, "NIGHTLIFE the MC started $id ${label}"); startRace(id) } }
+                    break
+                }
+                Thread.sleep(1000)
+            }
+        }.apply { isDaemon = true; start() }
+        waitThread = t
+    }
+    private fun stopWait(byPlayer: Boolean) {
+        if (!waitingMC) return
+        waitingMC = false; waitThread = null
+        if (byPlayer) Diary.note(this, "NIGHTLIFE stopped waiting for the MC (Cancel)")
+        closePanel()
+    }
+
+    /** while a race the MC started runs: if Nightlife's match turns {} or another game, the MC pressed Match over */
+    private fun watchMC(id: String) {
+        Thread {
+            while (mcRace && mode == Mode.RACE) {
+                Thread.sleep(1000)
+                val m = door.askMatch() ?: continue
+                if (m.optString("match") != id && mcRace && mode == Mode.RACE) { ui.post { mcStopped(id) }; break }
+            }
+        }.apply { isDaemon = true; start() }
+    }
+    private fun mcStopped(id: String) {
+        if (mode != Mode.RACE) return
+        Diary.note(this, "NIGHTLIFE the MC ended $id (Match over): race stopped, waiting again")
+        mcRace = false; mode = Mode.BUILD; race = null
+        talk?.shutdown(); talk = null; music.excited = false; music.stopTune()
+        door.stopOffer(); camDoor.stopOffer()
+        tray.visibility = View.VISIBLE; setPage(true)
+        say(if (es) "WALT  El MC terminó la carrera. Esperamos su próxima señal." else "WALT  The MC ended the race. We wait for the next Start.")
+        beginWait()
+    }
+
+    private fun startRace(nlMatch: String? = null) {
+        if (nlMatch == null && !canRace()) return
+        val r0 = route ?: return
         replacing = -1
         val seed = System.currentTimeMillis()
         val placedNow = spots.map { it.placed }
@@ -1158,10 +1244,12 @@ class BuildActivity : Activity(), GLSurfaceView.Renderer {
         if (Prefs.music(this)) music.startTune()
         music.barrel()
         val picks = fanPicks.entries.joinToString(",") { "${it.key}:${it.value}" }
-        matchId = door.beaconMatch ?: ForNightlife.ownMatch(seed)
+        matchId = nlMatch ?: door.beaconMatch ?: ForNightlife.ownMatch(seed)
+        mcRace = nlMatch != null; if (mcRace) watchMC(matchId)
         val msg = arrayOf("RACE", "$seed", Route.encode(placedNow), picks, if (loop) "1" else "0", "$laps", kind.name, theme.name, matchId)
         raceMsg = msg
         door.offer(matchId)   // this phone's own screen (the real bar + the race) can go to the TVs
+        camDoor.offer(matchId)   // and Marblation's own drawn camera, so nobody has to follow the race with the phone
         link.broadcast(*msg)
         Diary.note(this, "RACE seed $seed · ${theme.name.lowercase()} · ${kind.name.lowercase()} · " + (if (loop) "loop $laps lap(s) · " else "") + "${rt.pieces.size} pieces · %.1f m · %.0f s · order ${race!!.order.joinToString(" ")}".format(rt.length, race!!.duration))
     }
@@ -1188,7 +1276,7 @@ class BuildActivity : Activity(), GLSurfaceView.Renderer {
                 Race.Ev.FINISH -> music.lastOrdersBell()
                 else -> {}
             }
-            if (e.type == Race.Ev.LAST_STRETCH) door.moment()   // the run-in and the finish, from the bar itself
+            if (e.type == Race.Ev.LAST_STRETCH) camDoor.moment()   // the run-in and the finish: the drawn camera follows it by itself
         }
         val places = rc.placesAt(t)
         counter.text = (if (es) "1° " else "1st ") + rc.marbles[places[0]].name(es) + " · " + "%.0f s".format(t)
@@ -1210,7 +1298,7 @@ class BuildActivity : Activity(), GLSurfaceView.Renderer {
             row.addView(Look.text(this, "  · ${if (es) mb.cls.es else mb.cls.en}" + (if (fanPicks.containsKey(id)) (if (es) " · del público" else " · fan's pick") else ""), 13f, false, 0xCCFFFFFF.toInt()))
             results.addView(row, lp(top = if (k == 0) 12f else 4f))
         }
-        val again = Look.button(this, if (es) "Otra carrera" else "Race again", main = true) { results.visibility = View.GONE; mode = Mode.BUILD; tray.visibility = View.VISIBLE; startRace() }
+        val again = Look.button(this, if (es) "Otra carrera" else "Race again", main = true) { results.visibility = View.GONE; mode = Mode.BUILD; tray.visibility = View.VISIBLE; raceTapped() }
         val edit = Look.button(this, if (es) "Cambiar pista" else "Change the track") { results.visibility = View.GONE; mode = Mode.BUILD; tray.visibility = View.VISIBLE; setPage(false) }
         results.addView(Look.row(this, 12f, edit, again), lp(top = 16f))
         results.visibility = View.VISIBLE; results.alpha = 0f; results.scaleX = 0.96f; results.scaleY = 0.96f
@@ -1221,7 +1309,8 @@ class BuildActivity : Activity(), GLSurfaceView.Renderer {
         door.send("/result", res.toString(), forMs = 60_000)
         // this phone shows the end (the results card over the bar): after ~10 s, FREE, and the TVs go back to Nightlife
         val m = matchId
-        ui.postDelayed({ if (mode == Mode.DONE && race?.seed == rc.seed) { door.send("/free", org.json.JSONObject().put("match", m).put("result", res).toString()); door.stopOffer() } }, 10_000)
+        ui.postDelayed({ if (mode == Mode.DONE && race?.seed == rc.seed) { door.send("/free", org.json.JSONObject().put("match", m).put("result", res).toString()); door.stopOffer(); camDoor.stopOffer() } }, 10_000)
+        mcRace = false
     }
 
     /** One diary line: who won, the times, who never reached the line, the big moments (founder: see how races went). */
@@ -1273,7 +1362,7 @@ class BuildActivity : Activity(), GLSurfaceView.Renderer {
                 tp.color = 0xFF111111.toInt(); c.drawText(l.text, l.x, l.y + tp.textSize * 0.36f, tp)
                 if (l.drifted) c.drawText(if (es) "${l.text} se movió · apúntale otra vez" else "${l.text} slipped · point at me again", l.x, l.y + r * 2.4f, small)
             }
-            if (lostTracking) { small.color = Color.WHITE; c.drawText(if (es) "Buscando el lugar… mueve el teléfono despacio" else "Finding the room… move the phone slowly", width / 2f, height * 0.4f, small); small.color = Look.WARN }
+            if (lostTracking) { small.color = Color.WHITE; c.drawText(if (es) "Buscando el lugar… mueve el teléfono despacio" else "Finding the room… move the phone slowly", width / 2f, height * 0.3f, small); small.color = Look.WARN }
             if (labels.any { it.drifted }) postInvalidateDelayed(200)
         }
         /** Tap a piece itself or its number to grab it (founder: he couldn't choose piece 9 and move it). */
