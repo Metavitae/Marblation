@@ -186,11 +186,11 @@ object Lines {
                 else b.copy(toast = arrayOf(c("Happy Fourth of July!"), w("Let's hear it!")), lastOrders = arrayOf(w("Final lap!"), c("Light the fuse!")), sneeze = "Liftoff!",
                     mugs = arrayOf(c("FIREWORKS! THEY TURNED INTO FIREWORKS!"), m("Every marble gets its own little show.")),
                     bicker = arrayOf(arrayOf(w("A hot dog: sandwich or not?"), c("Don't start that again.")), arrayOf(c("How many fireworks is too many?"), w("We'll find out tonight, Chuy.")), arrayOf(w("Apple pie or cheeseburger?"), c("Cheeseburger, then pie. I'm not a monster."))))
-            com.metavitae.marblation.engine.Theme.FACTORY -> return if (es) b.copy(toast = none, lastOrders = arrayOf(w("¡Última vuelta!")), mugs = none, bicker = noBicker, sneeze = "")
+            com.metavitae.marblation.engine.Theme.FACTORY -> return if (es) facEs(b)
                 else b.copy(toast = arrayOf(c("Everybody whistle! Shift's starting!"), w("Hard hats on!")), lastOrders = arrayOf(w("Last lap!"), c("Clock-out time!")), sneeze = "Piston!",
                     mugs = arrayOf(c("THEY'RE SAUSAGES! THE MARBLES ARE SAUSAGES!"), m("The sausage machine. They'll pop back. Probably.")),
                     bicker = arrayOf(arrayOf(w("Does the coffee machine count as machinery?"), c("It's the only machine that matters, Walt.")), arrayOf(c("Who gets the hard hat today?"), w("Not you. Not after last time.")), arrayOf(w("Is the foreman a robot?"), c("He hasn't blinked since 1987."))))
-            com.metavitae.marblation.engine.Theme.SPACE -> return if (es) b.copy(toast = arrayOf(c("¡Diez, nueve, ocho…!"), w("¡Ignición!")), lastOrders = arrayOf(w("¡Última vuelta!")), mugs = none, bicker = noBicker, sneeze = "")
+            com.metavitae.marblation.engine.Theme.SPACE -> return if (es) spaEs(b)
                 else b.copy(toast = arrayOf(c("Ten, nine, eight..."), w("Ignition!")), lastOrders = arrayOf(w("Last lap!"), c("Engines to full!")), sneeze = "Stage separation!",
                     mugs = arrayOf(c("THEY'RE BEING ABDUCTED! THEY'RE COWS NOW!"), m("Abduction. They'll be returned. Slightly confused.")),
                     bicker = arrayOf(arrayOf(w("Do astronauts get the hiccups?"), c("Only on the way down, Walt.")), arrayOf(c("What would the Moon taste like?"), w("Cheese. Everybody knows that, Chuy.")), arrayOf(w("Why is it called a light-year?"), c("Because it's a heavy month."))))
@@ -198,11 +198,48 @@ object Lines {
         }
         if (theme != com.metavitae.marblation.engine.Theme.NEON) return b
         // the neon era's own rituals and moments; the Spanish keeps only what was written Spanish-first
-        return if (es) b.copy(toast = arrayOf(c("¡La ola!"), w("¡La ola!")), lastOrders = arrayOf(w("¡Última vuelta!")), mugs = arrayOf(), bicker = arrayOf(), sneeze = "")
+        return if (es) neonEs(b)
         else b.copy(toast = arrayOf(c("Make it a wave!"), w("Come on, the wave!")), lastOrders = arrayOf(w("Final round!"), c("Insert coin!")),
             mugs = arrayOf(c("THEY'RE PIXELS! THE MARBLES TURNED INTO PIXELS!"), m("Instant photo. They'll develop back in a second.")), sneeze = "Bass drop!",
             bicker = arrayOf(arrayOf(w("Who'd win at an arcade game in 1985?"), c("Me. I had a lucky coin.")), arrayOf(c("Can you rewind a cassette with a pencil?"), w("Only if you've got all night, Chuy.")), arrayOf(w("Who made the best mixtape?"), c("Me. Side B was all one song."))))
     }
+    // ---- Spanish Batch 1 (the Chat, 2026-11-18), written Spanish-first; ids N/F/E kept so the founder can judge by number
+    private fun neonEs(b: Bank) = b.copy(toast = arrayOf(c("¡La ola!"), w("¡La ola!")),
+        bicker = arrayOf(
+            arrayOf(c("Yo sí me acuerdo del videoclub. Había que rebobinar o te cobraban."), w("Te cobraban por no rebobinar, Chuy. Era una multa por flojo.")),   // N1
+            arrayOf(c("Para sintonizar la tele había que subirse al techo."), w("Y el de abajo gritaba: \"¿ya se ve?\""), c("¡Ya se ve! ¡No, ya no! ¡Ya sí!")),   // N2
+            arrayOf(c("Yo bailé en los quince años de mi prima. Con saco de hombreras."), w("Las hombreras eran de tu papá."), c("Por eso me quedaban tan bien.")),   // N3
+            arrayOf(c("Mi tío tenía la maquinita en la tienda."), w("Todos tenían un tío con la maquinita, Chuy."), c("Pero el mío me dejaba jugar. Cuando no veía nadie.")),   // N4
+            arrayOf(c("Las pilas siempre se acababan en la mera canción buena."), w("Eso no era de los ochenta, eso es la vida."))),   // N5
+        mugs = arrayOf(c("¡SE HICIERON CUADRITOS! ¡SE HICIERON CUADRITOS!"), m("Foto instantánea. Salieron movidas, como en todas las fotos de familia.")),   // N6
+        sneeze = "¡SUBAN EL VOLUMEN! ¡SUBAN EL VOLUMEN!",   // N7
+        falls = "Cascada de luz. Las canicas salen brillando, como el que acaba de ligar.",   // N8
+        lastOrders = arrayOf(w("¡Última vuelta! ¡Todos con las manos arriba!"), c("¡Y el que no las levante, que invite la siguiente!"), m("La última canción siempre es la que más se baila.")))   // N9
+
+    private fun facEs(b: Bank) = b.copy(
+        toast = arrayOf(w("¡Compañeros, a sus puestos!"), c("¡A sus puestos!"), w("¡Y que no falte el café!"), c("¡Y que no falte el café!")),   // F1
+        bicker = arrayOf(
+            arrayOf(c("Yo creo que la máquina del café es la verdadera jefa."), w("Es la única que nunca falla."), c("Excepto el viernes."), w("Excepto el viernes.")),   // F2
+            arrayOf(c("Hoy cayó la quincena."), w("Hoy cae, mañana ya se fue."), c("¡Si apenas la vi pasar!")),   // F3
+            arrayOf(c("¿Y el casco, quién lo cuida?"), w("El que se lo pone."), c("Entonces yo no, que me despeina.")),   // F4
+            arrayOf(c("Dicen que el lunes es el peor día."), w("¿Y el peor?"), c("El día después del puente."))),   // F5
+        mugs = arrayOf(c("¡SE VOLVIERON SALCHICHAS! ¡ME DIO HAMBRE!"), m("Salchichas. Nadie pregunta de qué están hechas. Aquí tampoco.")),   // F6
+        sneeze = "¡PUM! ¡POR LOS AIRES!",   // F7
+        falls = "Acero fundido. Salen al rojo vivo y se enfrían con un silbido; como yo cuando me dicen \"ahorita vemos lo del aumento\".",   // F8
+        lastOrders = arrayOf(w("¡Última vuelta! ¡Ya casi suena el silbato!"), c("¡Que suene, que suene, que ya me quiero ir a mi casa!"), m("Dicen que el que trabaja con ganas sale a tiempo. Nadie lo ha comprobado.")))   // F9
+
+    private fun spaEs(b: Bank) = b.copy(toast = arrayOf(c("¡Diez, nueve, ocho…!"), w("¡Ignición!")),
+        bicker = arrayOf(
+            arrayOf(c("¿Y si los aliens ya vinieron?"), w("¿Y por qué no se quedaron?"), c("Porque no encontraron dónde estacionarse.")),   // E1
+            arrayOf(c("En la Luna no hay tráfico, ¿verdad?"), w("No hay nadie."), c("Entonces ahí sí llegaría a tiempo.")),   // E2
+            arrayOf(c("Mi mamá me decía: \"un día te voy a mandar a la Luna\"."), w("Y ya viste que no te mandó."), c("Todavía.")),   // E3
+            arrayOf(c("¿Cuánto cuesta el viaje a Marte?"), w("Mucho."), c("¿Y me lo dan a meses sin intereses?")),   // E4
+            arrayOf(c("Dicen que en el espacio nadie te oye gritar."), w("Eso lo dicen de las películas, Chuy. Tú sí te oyes."))),   // E5
+        mugs = arrayOf(c("¡VACAS! ¡SE VOLVIERON VACAS! ¡MUUU!"), m("Se los llevó el plato volador y los devolvió en vacas. Eso no estaba en el contrato.")),   // E6
+        sneeze = "¡DESPEGUE! ¡ADIÓS, TIERRA!",   // E7
+        falls = "Cascada al revés. Aquí hasta el agua se equivoca de dirección.",   // E8
+        lastOrders = arrayOf(w("¡Última vuelta! ¡Todos con el cinturón puesto!"), c("¡Yo no traía!"), m("En el espacio nadie lo trae. Y aun así llegan.")))   // E9
+
     fun misread(es: Boolean, spicy: Boolean, theme: com.metavitae.marblation.engine.Theme = com.metavitae.marblation.engine.Theme.PUB) =
         if (theme == com.metavitae.marblation.engine.Theme.NEON) (if (es) neonMisEs else neonMisEn)
         else if (theme == com.metavitae.marblation.engine.Theme.MEXICO) (if (es) arrayOf() else mxMisEn)
