@@ -253,6 +253,8 @@ class BuildActivity : Activity(), GLSurfaceView.Renderer {
         else { saving = v to n; savingAt = System.currentTimeMillis(); say(if (es) "WALT  Apunta un momento a la imagen del cuarto para guardar." else "WALT  Point at the room's picture for a moment to save.") }
     }
     private fun beginMark(v: String, n: String) {
+        // saving from the results card (founder 12-02: "couldn't go beyond that"): the 📸 button lives in the tray, so back to building
+        if (mode == Mode.DONE) { results.visibility = View.GONE; mode = Mode.BUILD; tray.visibility = View.VISIBLE; nudges.visibility = View.VISIBLE; refreshCounter() }
         markFor = v to n; markMode = true
         setBtn.text = if (es) "📸 Tomarla" else "📸 Take it"
         say(if (es) "WALT  Llena el cuadro con algo plano y con mucho detalle, a un metro o dos, y toca 📸." else "WALT  Fill the square with something flat and detailed, a metre or two away, and tap 📸.")

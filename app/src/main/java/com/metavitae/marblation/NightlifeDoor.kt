@@ -38,6 +38,7 @@ class NightlifeDoor(ctx: Context, val game: String, private val log: (String) ->
     /** the live match id from the last call-out, or null between matches */
     @Volatile var beaconMatch: String? = null; private set
     @Volatile private var heardAt = 0L
+    private val others = HashSet<String>()
     val found get() = base != null && System.currentTimeMillis() - heardAt < 6000
 
     fun open() {
@@ -58,6 +59,9 @@ class NightlifeDoor(ctx: Context, val game: String, private val log: (String) ->
                     if (ip.isEmpty()) continue
                     val port = a[2].toIntOrNull() ?: 8088
                     val b = "http://$ip:$port"
+                    // one bar, one console: keep the first door heard; switch only if it has gone quiet (test 12-02: a second
+                    // Nightlife on the track phone itself made the door flip between two consoles)
+                    if (base != null && b != base && System.currentTimeMillis() - heardAt < 6000) { if (others.add(b)) log("NIGHTLIFE also heard at $b (kept ${base})"); continue }
                     if (b != base) log("NIGHTLIFE found at $b")
                     base = b; heardAt = System.currentTimeMillis()
                     beaconMatch = a.getOrNull(3)?.takeIf { it.isNotEmpty() && it != "-" }
