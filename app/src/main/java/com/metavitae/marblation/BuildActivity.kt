@@ -111,6 +111,67 @@ class BuildActivity : Activity(), GLSurfaceView.Renderer {
     private var routeDirty = true
     private var lastRouteBuild = 0L
 
+    // ---------- the room's picture (Beerfly's fix, founder 2026-12-02: "the resolution we had with Beerfly about the anchor image for the rooms") ----------
+    // A flat, detailed picture on the room's wall is photographed once when building starts. When the app is left, Google AR
+    // loses its map; on return, one steady look at the picture puts the whole track back, kept upright (only its turn comes from
+    // the picture). A race keeps running meanwhile (fans and TVs follow it); the track phone shows it again once the picture is seen.
+    @Volatile private var roomPic = false            // this room's picture is known (taught now, or from the loaded track)
+    @Volatile private var teachStep = false          // the "room's picture" step is on screen
+    @Volatile private var teaching = false; private var teachAt = 0L
+    @Volatile private var relocating = false; private var relocFrom = 0L
+    private var needReloc = false
+    @Volatile private var picRef: Pose? = null       // the picture, upright, in Google AR's current map
+    private var oldRef: Pose? = null                 // the same, in the map from before the app was left
+    @Volatile private var fix: Pose? = null          // old map -> new map, while a race drawn in the old one goes on
+    private var picSeen = 0
+    private val fixM = FloatArray(16); private val tmpM = FloatArray(16)
+    private lateinit var roomBtn: TextView
+    private var roomBtnDo: () -> Unit = {}
+    /** the picture's pose kept upright: position, and only the turn (yaw) from it (Beerfly, 12-02) */
+    private fun upright(p: Pose): Pose { val xa = p.xAxis; val yaw = kotlin.math.atan2(-xa[2], xa[0]); return Pose(p.translation, floatArrayOf(0f, kotlin.math.sin(yaw / 2f), 0f, kotlin.math.cos(yaw / 2f))) }
+    private fun showRoomBtn(text: String?, f: () -> Unit = {}) = ui.post { roomBtnDo = f; if (text == null) roomBtn.visibility = View.GONE else { roomBtn.text = text; roomBtn.visibility = View.VISIBLE } }
+
+    private fun teachRoom() {
+        teachStep = true; markMode = true
+        setBtn.text = if (es) "📸 Recordar esta imagen" else "📸 Remember this picture"
+        say(if (es) "WALT  Primero, la imagen del cuarto: llena el cuadro con algo plano y con detalle en la pared (un cuadro, un póster), a uno o dos metros, y toca 📸. Si sales de la app, con mirarla vuelve la pista." else "WALT  First, the room's picture: fill the square with something flat and detailed on the wall (a painting, a poster), a metre or two away, and tap 📸. If you leave the app, one look at it brings the track back.")
+        showRoomBtn(if (es) "Saltar (si sales de la app, se pierde la pista)" else "Skip (leaving the app loses the track)") {
+            teachStep = false; teaching = false; markMode = false; setBtn.text = "Set it"; showRoomBtn(null); overlay.postInvalidate()
+            Diary.note(this, "ROOM picture skipped"); say(if (es) "WALT  Sin imagen. Empieza con la línea de salida." else "WALT  No picture. Start with the start line.")
+        }
+        overlay.postInvalidate()
+        Diary.note(this, "ROOM picture step shown")
+    }
+
+    /** GL thread: the track (old map) moves into Google AR's new map, new anchors; the race view stops needing [fix] */
+    private fun bake(t: Pose) {
+        val s = session ?: return
+        for (sp in spots) {
+            val p = sp.placed
+            val np = t.compose(Tracks.pieceToPose(p.x, p.y, p.z, p.yaw))
+            p.x = np.tx(); p.y = np.ty(); p.z = np.tz(); p.yaw = Tracks.yawOf(np)
+            sp.wall?.let { w -> val q = t.transformPoint(w); w[0] = q[0]; w[1] = q[1]; w[2] = q[2] }
+            sp.anchor?.detach()
+            sp.anchor = try { s.createAnchor(Pose(floatArrayOf(p.x, p.y, p.z), floatArrayOf(0f, 0f, 0f, 1f))) } catch (e: Exception) { null }
+            sp.offset[0] = 0f; sp.offset[1] = 0f; sp.offset[2] = 0f
+            sp.t0 = floatArrayOf(p.x, p.y, p.z); sp.last = sp.t0.clone(); sp.drifted = false
+        }
+        fix = null; routeDirty = true
+        Diary.note(this, "ROOM track moved into the new map (${spots.size} pieces)")
+        ui.post { refreshCounter() }
+    }
+
+    /** GL thread: the picture is seen steadily after coming back */
+    private fun relocated(seen: Pose) {
+        val nr = upright(seen); val or = oldRef ?: run { relocating = false; return }
+        fix = nr.compose(or.inverse()).let { t -> fix?.let { t.compose(it) } ?: t }
+        picRef = nr; relocating = false
+        for (sp in spots) { sp.anchor?.detach(); sp.anchor = null; sp.drifted = false }
+        Diary.note(this, "ROOM back from the picture in %.1f s (mode $mode)".format((System.currentTimeMillis() - relocFrom) / 1000f))
+        showRoomBtn(null)
+        ui.post { say(if (es) "CHUY  ¡Ahí está el cuarto! La pista volvió." else "CHUY  There's the room! The track is back.") }
+    }
+
     // ---------- the place's memory ----------
     /** The images Google AR looks for: the printed start card, and this place's own marker photo if there is one. */
     private fun images(s: Session): AugmentedImageDatabase {
@@ -173,12 +234,24 @@ class BuildActivity : Activity(), GLSurfaceView.Renderer {
             .setTitle(if (es) "Guardar esta pista" else "Save this track")
             .setMessage(if (es) "Para encontrarla la próxima vez, toma una foto de algo plano y especial del lugar: un póster, una pared con dibujos, un letrero, un menú. (Una lámpara o una botella no sirven: no son planas.)" else "To find it next time, take a photo of something flat and special here: a poster, a patterned wall, a sign, a menu board. (A lamp or a bottle won't do: they aren't flat.)")
             .setView(box)
-            .setPositiveButton(if (es) "📸 Foto de una marca" else "📸 Photo of a mark") { _, _ -> beginMark(venue.text.toString().trim().ifEmpty { "Bar" }, name.text.toString().trim().ifEmpty { "Track" }) }
+            .apply {
+                if (roomPic && placeBitmap != null) setPositiveButton(if (es) "💾 Con la imagen del cuarto" else "💾 With the room's picture") { _, _ -> saveWithRoomPic(venue.text.toString().trim().ifEmpty { "Bar" }, name.text.toString().trim().ifEmpty { "Track" }) }
+                else setPositiveButton(if (es) "📸 Foto de una marca" else "📸 Photo of a mark") { _, _ -> beginMark(venue.text.toString().trim().ifEmpty { "Bar" }, name.text.toString().trim().ifEmpty { "Track" }) }
+            }
             .setNeutralButton(if (es) "Sin foto" else "No photo") { _, _ -> saveFallback(venue.text.toString().trim().ifEmpty { "Bar" }, name.text.toString().trim().ifEmpty { "Track" }) }
             .setNegativeButton(if (es) "Cancelar" else "Cancel", null)
             .show()
     }
     private var markFor: Pair<String, String>? = null
+    /** saving with the room's picture already known: no second photo; it needs one recent look at the picture */
+    private fun saveWithRoomPic(v: String, n: String) {
+        val b = placeBitmap ?: return
+        try { Tracks.markerFile(this, v, n).outputStream().use { b.compress(android.graphics.Bitmap.CompressFormat.PNG, 100, it) } } catch (e: Exception) { Diary.note(this, "SAVE picture file failed: $e") }
+        val at = markerAt["place"] ?: 0L
+        val pose = markerPose["place"]
+        if (pose != null && !relocating && System.currentTimeMillis() - at < 5000) saveTrack(v, n, "place", pose)
+        else { saving = v to n; savingAt = System.currentTimeMillis(); say(if (es) "WALT  Apunta un momento a la imagen del cuarto para guardar." else "WALT  Point at the room's picture for a moment to save.") }
+    }
     private fun beginMark(v: String, n: String) {
         markFor = v to n; markMode = true
         setBtn.text = if (es) "📸 Tomarla" else "📸 Take it"
@@ -187,7 +260,7 @@ class BuildActivity : Activity(), GLSurfaceView.Renderer {
     }
     /** Takes the photo of the place's mark: the middle of the camera picture, with its real width from Google AR. GL thread. */
     private fun capture(frame: com.google.ar.core.Frame, cam: com.google.ar.core.Camera) {
-        val (v, n) = markFor ?: return
+        val (v, n) = markFor ?: (if (teachStep) "" to "" else return)
         try {
             val img = frame.acquireCameraImage()
             val iw = img.width; val ih = img.height
@@ -208,6 +281,12 @@ class BuildActivity : Activity(), GLSurfaceView.Renderer {
                 return
             }
             placeBitmap = bmp; placeWidth = width
+            if (teachStep) {
+                markMode = false; teaching = true; teachAt = System.currentTimeMillis(); picSeen = 0
+                Diary.note(this, "ROOM picture photographed: %.2f m wide at %.1f m, learning".format(width, d))
+                ui.post { say(if (es) "WALT  Sigue apuntándole un momento, sin moverte…" else "WALT  Keep pointing at it a moment, hold still…") }
+                overlay.postInvalidate(); reloadImages(); return
+            }
             Tracks.markerFile(this, v, n).outputStream().use { bmp.compress(android.graphics.Bitmap.CompressFormat.PNG, 100, it) }
             markMode = false; markFor = null
             saving = v to n; savingAt = System.currentTimeMillis()
@@ -227,7 +306,8 @@ class BuildActivity : Activity(), GLSurfaceView.Renderer {
     private fun saveTrack(v: String, n: String, ref: String, refPose: Pose) {
         val inv = refPose.inverse()
         val rels = spots.map { sp -> val p = sp.placed
-            Tracks.Rel(p.piece, Tracks.poseArray(inv.compose(Tracks.pieceToPose(p.x, p.y, p.z, p.yaw))), p.onWall, sp.wall?.let { inv.transformPoint(it) }) }
+            val f = fix ?: Pose.IDENTITY
+            Tracks.Rel(p.piece, Tracks.poseArray(inv.compose(f.compose(Tracks.pieceToPose(p.x, p.y, p.z, p.yaw)))), p.onWall, sp.wall?.let { inv.transformPoint(f.transformPoint(it)) }) }
         Tracks.save(this, Tracks.Saved(v, n, ref, loop, laps, trackSize(), rels, System.currentTimeMillis(), if (ref == "place") placeWidth else 0f, theme))
         Prefs.setVenue(this, v)
         Diary.note(this, "SAVED $v / $n: ${rels.size} pieces, found next time by $ref")
@@ -268,7 +348,8 @@ class BuildActivity : Activity(), GLSurfaceView.Renderer {
         door = NightlifeDoor(this, ForNightlife.GAME) { Diary.note(this, it) }.apply { phone = "Track"; soloWhenOld = true }
         share = ScreenShare(door)
         buildUi()
-        intent.getStringExtra("venue")?.let { v -> Tracks.find(this, v, intent.getStringExtra("track") ?: "")?.let { startLoad(it) } }
+        val loading = intent.getStringExtra("venue")?.let { v -> Tracks.find(this, v, intent.getStringExtra("track") ?: "")?.also { startLoad(it) } }
+        if (loading == null) ui.postDelayed({ if (spots.isEmpty()) teachRoom() }, 900)
         if (checkSelfPermission(Manifest.permission.CAMERA) != PackageManager.PERMISSION_GRANTED) requestPermissions(arrayOf(Manifest.permission.CAMERA), 1)
     }
 
@@ -291,6 +372,8 @@ class BuildActivity : Activity(), GLSurfaceView.Renderer {
         root.addView(topRow, FrameLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT, Gravity.TOP or Gravity.END).apply { setMargins(m, Look.dpi(this@BuildActivity, 40f), m, 0) })
         fallbackBtn = Look.button(this, if (Prefs.spanish(this)) "Sin marca: ponla desde la salida" else "No mark? Lay it from the start line") { loadByStart = true; fallbackBtn.visibility = View.GONE; choose(Piece.START); say(if (es) "WALT  Apunta adonde estaba la línea de salida y toca Set it." else "WALT  Point where the start line was and tap Set it.") }.apply { textSize = 14f; visibility = View.GONE }
         root.addView(fallbackBtn, FrameLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT, Gravity.CENTER_HORIZONTAL or Gravity.TOP).apply { topMargin = Look.dpi(this@BuildActivity, 150f) })
+        roomBtn = Look.button(this, "") { roomBtnDo() }.apply { textSize = 14f; visibility = View.GONE }
+        root.addView(roomBtn, FrameLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT, Gravity.CENTER_HORIZONTAL or Gravity.TOP).apply { topMargin = Look.dpi(this@BuildActivity, 150f) })
 
         bubble = Look.text(this, "", 14f).apply {
             background = Look.glass(this@BuildActivity, 16f, 0x38FF3D7F, 0x99FF3D7F.toInt()); setPadding(Look.dpi(context, 12f), Look.dpi(context, 10f), Look.dpi(context, 12f), Look.dpi(context, 10f)); visibility = View.GONE
@@ -531,13 +614,25 @@ class BuildActivity : Activity(), GLSurfaceView.Renderer {
             } catch (e: Exception) { say("Google AR could not start: ${e.javaClass.simpleName}. This phone may not have it."); Diary.note(this, "AR failed: $e") }
         }
         try { session?.resume() } catch (e: Exception) { }
+        if (needReloc && oldRef != null) {
+            needReloc = false; relocating = true; relocFrom = System.currentTimeMillis(); picSeen = 0
+            Diary.note(this, "FIND the room's picture (back in the app, mode $mode)")
+            say(if (es) "WALT  ¡Volviste! Mira la imagen del cuarto: la pista regresa en cuanto el teléfono la vea." else "WALT  You're back! Look at the room's picture: the track returns as soon as the phone sees it.")
+            showRoomBtn(if (es) "¿No la encuentras? Deja la pista como está" else "Can't find it? Keep the track as it is") {
+                relocating = false; showRoomBtn(null); Diary.note(this, "FIND gave up after %.0f s: track kept as it was".format((System.currentTimeMillis() - relocFrom) / 1000f))
+            }
+        }
         gl.onResume()
         link.open()
         door.open()
         ui.post(hello)
         if (Prefs.music(this) && mode == Mode.RACE) music.startTune()
     }
-    override fun onPause() { if (mode == Mode.RACE) race?.let { Diary.note(this, raceReport(it, (System.currentTimeMillis() - raceT0) / 1000f, false)) }; super.onPause(); gl.onPause(); session?.pause(); ui.removeCallbacks(hello); door.stopOffer(); talk?.stop(); music.stopTune() }
+    override fun onPause() {
+        // Google AR loses its map when the app is left: remember where the room's picture was in this one
+        if (roomPic && spots.isNotEmpty() && (picRef != null || needReloc || relocating)) { if (!needReloc && !relocating) oldRef = picRef; needReloc = true; relocating = false; Diary.note(this, "app left during $mode: the room's picture will bring the track back") }
+        markerPose.clear(); markerAt.clear(); picSeen = 0; picRef = null
+        if (mode == Mode.RACE) race?.let { Diary.note(this, raceReport(it, (System.currentTimeMillis() - raceT0) / 1000f, false)) }; super.onPause(); gl.onPause(); session?.pause(); ui.removeCallbacks(hello); door.stopOffer(); talk?.stop(); music.stopTune() }
     override fun onDestroy() { super.onDestroy(); session?.close(); talk?.shutdown(); music.release(); link.close(); door.close(); share.close() }
     override fun onRequestPermissionsResult(rc: Int, p: Array<out String>, r: IntArray) { super.onRequestPermissionsResult(rc, p, r); if (r.firstOrNull() == PackageManager.PERMISSION_GRANTED) recreate() else say("The camera is needed to point at places in the bar.") }
 
@@ -583,16 +678,35 @@ class BuildActivity : Activity(), GLSurfaceView.Renderer {
             uv.position(0); uv.get(uvArr); uv.position(0); stage.shade.setEnv(tex, uvArr, w, h)
             val cam = frame.camera
             if (cam.trackingState != TrackingState.TRACKING) { postLabels(emptyList(), lost = true); return }
+            fix?.let { t -> if (mode == Mode.BUILD || mode == Mode.TEST) bake(t) }
             cam.getViewMatrix(view, 0); cam.getProjectionMatrix(proj, 0, 0.03f, 60f)
             cam.pose.let { camPos[0] = it.tx(); camPos[1] = it.ty(); camPos[2] = it.tz() }
+            // a race laid out in the old map: draw it through [fix] until it can be moved into this one
+            fix?.let { t -> t.toMatrix(fixM, 0); Matrix.multiplyMM(tmpM, 0, view, 0, fixM, 0); System.arraycopy(tmpM, 0, view, 0, 16); val c = t.inverse().transformPoint(camPos); camPos[0] = c[0]; camPos[1] = c[1]; camPos[2] = c[2] }
 
             updateSpots()
             if (frames++ % 30 == 0L) for (pl in s.getAllTrackables(Plane::class.java)) if (pl.trackingState == TrackingState.TRACKING && pl.type == Plane.Type.HORIZONTAL_DOWNWARD_FACING) { val y = pl.centerPose.ty(); if (stage.ceilingY.isNaN() || y > stage.ceilingY) stage.ceilingY = y }
+            var placeNow = false
             for (img in frame.getUpdatedTrackables(AugmentedImage::class.java))
-                if (img.trackingState == TrackingState.TRACKING && img.trackingMethod == AugmentedImage.TrackingMethod.FULL_TRACKING) { markerPose[img.name] = img.centerPose; markerAt[img.name] = System.currentTimeMillis() }
+                if (img.trackingState == TrackingState.TRACKING && img.trackingMethod == AugmentedImage.TrackingMethod.FULL_TRACKING) { markerPose[img.name] = img.centerPose; markerAt[img.name] = System.currentTimeMillis(); if (img.name == "place") placeNow = true }
+            picSeen = if (placeNow) picSeen + 1 else 0
+            if (picSeen >= 12) markerPose["place"]?.let { pp ->
+                if (teaching && (markerAt["place"] ?: 0L) > teachAt) {
+                    teaching = false; teachStep = false; roomPic = true; picRef = upright(pp)
+                    Diary.note(this, "ROOM picture learned in %.1f s".format((System.currentTimeMillis() - teachAt) / 1000f))
+                    showRoomBtn(null)
+                    ui.post { setBtn.text = "Set it"; overlay.postInvalidate(); music.set(); say(if (es) "CHUY  ¡Recordada ✓! Ahora, la línea de salida." else "CHUY  Remembered ✓! Now, the start line.") }
+                } else if (relocating && (markerAt["place"] ?: 0L) > relocFrom) relocated(pp)
+                else if (roomPic && !relocating) picRef = upright(pp)
+                Unit
+            }
+            if (relocating) {   // the track stays hidden until the picture is seen; a race keeps its own clock meanwhile
+                if (mode == Mode.RACE) race?.let { val t = (System.currentTimeMillis() - raceT0) / 1000f; ui.post { raceTick(t) } }
+                postLabels(emptyList(), lost = false); return
+            }
             if (captureRequest) { captureRequest = false; capture(frame, cam) }
             saving?.let { (v, n) -> val at = markerAt["place"] ?: 0L; if (at > savingAt) { saving = null; markerPose["place"]?.let { saveTrack(v, n, "place", it) } } else if (System.currentTimeMillis() - savingAt > 12000) { saving = null; saveFallback(v, n) }; Unit }
-            pendingLoad?.let { pl -> if (!loadByStart && pl.ref != "start") { val at = markerAt[pl.ref] ?: 0L; if (at > loadStartedAt) markerPose[pl.ref]?.let { placeAll(pl, it) } } }
+            pendingLoad?.let { pl -> if (!loadByStart && pl.ref != "start") { val at = markerAt[pl.ref] ?: 0L; if (at > loadStartedAt) markerPose[pl.ref]?.let { placeAll(pl, it); if (pl.ref == "place") { roomPic = true; picRef = upright(it) } } } }
             if (mode == Mode.BUILD) aim(frame, cam)
             if (setRequest) { setRequest = false; val pl = pendingLoad; if (markMode) { captureRequest = true } else if (pl != null && (loadByStart || pl.ref == "start")) aimPlaced?.let { a -> placeAll(pl, startRefFrom(pl, a)) } else setPiece() }
             val now = System.currentTimeMillis()
