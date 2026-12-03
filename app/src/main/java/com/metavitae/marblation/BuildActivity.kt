@@ -247,9 +247,10 @@ class BuildActivity : Activity(), GLSurfaceView.Renderer {
     private fun saveWithRoomPic(v: String, n: String) {
         val b = placeBitmap ?: return
         try { Tracks.markerFile(this, v, n).outputStream().use { b.compress(android.graphics.Bitmap.CompressFormat.PNG, 100, it) } } catch (e: Exception) { Diary.note(this, "SAVE picture file failed: $e") }
-        val at = markerAt["place"] ?: 0L
+        // where the picture was last seen in Google AR's current map is enough (forgotten when the app is left); no second look
+        // (test 12-02: asking for one timed out and the track was saved by its start line)
         val pose = markerPose["place"]
-        if (pose != null && !relocating && System.currentTimeMillis() - at < 5000) saveTrack(v, n, "place", pose)
+        if (pose != null && !relocating) saveTrack(v, n, "place", pose)
         else { saving = v to n; savingAt = System.currentTimeMillis(); say(if (es) "WALT  Apunta un momento a la imagen del cuarto para guardar." else "WALT  Point at the room's picture for a moment to save.") }
     }
     private fun beginMark(v: String, n: String) {
