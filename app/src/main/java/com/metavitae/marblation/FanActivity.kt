@@ -37,6 +37,8 @@ class FanActivity : Activity(), GLSurfaceView.Renderer {
     private lateinit var share: ScreenShare
     private lateinit var status: TextView; private lateinit var bubble: TextView; private lateinit var picker: LinearLayout; private lateinit var place: TextView
     private lateinit var nameBox: EditText
+    private lateinit var codeBox: EditText
+    private var checking = false
     private var chosen = -1
     private var lastHello = 0L
     private val stage = Stage()
@@ -89,6 +91,15 @@ class FanActivity : Activity(), GLSurfaceView.Renderer {
         picker.addView(grid, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply { topMargin = Look.dpi(this@FanActivity, 12f) })
         nameBox = EditText(this).apply { hint = if (es) "Ponle nombre (opcional)" else "Give it a name (optional)"; setHintTextColor(0x99FFFFFF.toInt()); setTextColor(0xFFFFFFFF.toInt()); inputType = InputType.TYPE_CLASS_TEXT or InputType.TYPE_TEXT_FLAG_CAP_WORDS; background = Look.glass(this@FanActivity, 14f); setPadding(m, m / 2 + 4, m, m / 2 + 4); filters = arrayOf(android.text.InputFilter.LengthFilter(18)) }
         picker.addView(nameBox, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply { topMargin = Look.dpi(this@FanActivity, 12f) })
+        // the bar's player code (Nightlife's rules, 12-02), as in Beerfly: optional, empty at home; with it, this phone's
+        // screen can take its turn on the bar's TVs. Kept for the bar day (to 06:00), so it is asked once a night.
+        picker.addView(Look.text(this, if (es) "¿Noche de bar? El código que da el MC (vacío en casa)" else "Bar night? The code the MC gives you (leave it empty at home)", 13f, false, 0xCCFFFFFF.toInt()),
+            LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply { topMargin = Look.dpi(this@FanActivity, 12f) })
+        codeBox = EditText(this).apply { setText(Prefs.barCode(this@FanActivity)); hint = "K7RM"; setSingleLine(); gravity = Gravity.CENTER; textSize = 18f; letterSpacing = 0.3f
+            inputType = InputType.TYPE_CLASS_TEXT or InputType.TYPE_TEXT_FLAG_CAP_CHARACTERS or InputType.TYPE_TEXT_FLAG_NO_SUGGESTIONS
+            filters = arrayOf(android.text.InputFilter.AllCaps(), android.text.InputFilter.LengthFilter(6))
+            setHintTextColor(0x55FFFFFF); setTextColor(0xFFFFFFFF.toInt()); background = Look.glass(this@FanActivity, 14f); setPadding(m, m / 2, m, m / 2) }
+        picker.addView(codeBox, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply { topMargin = Look.dpi(this@FanActivity, 6f) })
         picker.addView(Look.button(this, if (es) "Esa es la mía" else "That's mine", main = true) { send() }, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply { topMargin = Look.dpi(this@FanActivity, 16f) })
         root.addView(picker, FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT, Gravity.BOTTOM).apply { setMargins(m, 0, m, Look.dpi(this@FanActivity, 24f)) })
         setContentView(root)
@@ -102,6 +113,20 @@ class FanActivity : Activity(), GLSurfaceView.Renderer {
     }
     private fun send() {
         if (chosen < 0) { say(if (es) "Primero toca una canica." else "Tap a marble first."); return }
+        if (checking) return
+        val code = codeBox.text.toString().uppercase().replace(" ", "")
+        if (code.isNotEmpty() && (code.length != 4 || code.any { it !in Prefs.CODE_CHARS })) {
+            codeBox.error = if (es) "4 letras o números, como los dijo el MC" else "4 letters or numbers, as the MC said them"; return
+        }
+        if (code.isEmpty() || code == Prefs.barCode(this)) { Prefs.setBarCode(this, code); picked(); return }
+        // a new code: ask the bar's door if it is tonight's; no door (home, offline, older Nightlife) = accepted as typed
+        checking = true; say(if (es) "Revisando el código…" else "Checking the code…")
+        Thread { val ok = door.checkCode(code); ui.post { checking = false
+            if (ok == false) { Diary.note(this, "CODE $code refused by Nightlife"); codeBox.error = if (es) "Ese no es el código de hoy en este bar" else "That isn't tonight's code at this bar"; say(if (es) "Pídele al MC el código de hoy." else "Ask the MC for tonight's code."); return@post }
+            Diary.note(this, "CODE $code " + (if (ok == true) "checked with Nightlife" else "accepted as typed (no door answered)") + ", good until 06:00")
+            Prefs.setBarCode(this, code); picked() } }.apply { isDaemon = true; start() }
+    }
+    private fun picked() {
         val n = nameBox.text.toString().replace(Regex("[|:,;]"), " ").trim()
         link.reply("PICK", "$chosen", n)
         door.phone = n.ifEmpty { if (es) Marble.PUB_ES[chosen] else Marble.PUB_EN[chosen] }   // this phone's name on the TVs' turn list
@@ -138,7 +163,7 @@ class FanActivity : Activity(), GLSurfaceView.Renderer {
                 music.excited = false; if (Prefs.music(this)) music.startTune(); music.barrel()
                 ui.post(tick)
                 // this phone's own screen can go to the bar's TVs, taking turns with the others
-                door.offer(p.getOrNull(9)?.takeIf { it.isNotEmpty() } ?: door.beaconMatch ?: ForNightlife.ownMatch(seed))
+                if (Prefs.barCode(this).isNotEmpty()) door.offer(p.getOrNull(9)?.takeIf { it.isNotEmpty() } ?: door.beaconMatch ?: ForNightlife.ownMatch(seed))
             }
             "CLOCK" -> { val t = p.getOrNull(3)?.toFloatOrNull() ?: return; val mine = now(); if (kotlin.math.abs(mine - t) > 0.25f) { clockT = t; clockAt = System.currentTimeMillis() } }
             "DONE" -> {}

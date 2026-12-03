@@ -30,6 +30,12 @@ object Prefs {
     fun cycleHintSeen(c: Context) = p(c).getBoolean("cyclehint", false)
     fun introSeenVersion(c: Context) = p(c).getInt("introv", 0)
     fun set(c: Context, key: String, v: Boolean) = p(c).edit().putBoolean(key, v).apply()
+    // ---- the bar's player code (Nightlife's rules, 12-02): 4 characters, good for ONE bar day, 06:00 to 06:00 by the phone's clock
+    const val CODE_CHARS = "ABCDEFGHJKLMNPQRSTUVWXYZ23456789"
+    fun barDay() = java.time.LocalDateTime.now().minusHours(6).toLocalDate().toString()
+    /** today's code, or "" if none was entered this bar day (a code never outlives its bar day, no network needed) */
+    fun barCode(c: Context) = if (p(c).getString("codeDay", "") == barDay()) p(c).getString("code", "") ?: "" else ""
+    fun setBarCode(c: Context, code: String) = p(c).edit().putString("code", code).putString("codeDay", barDay()).apply()
     fun theme(c: Context) = runCatching { com.metavitae.marblation.engine.Theme.valueOf(p(c).getString("theme", "PUB") ?: "PUB") }.getOrDefault(com.metavitae.marblation.engine.Theme.PUB)
     fun setTheme(c: Context, t: com.metavitae.marblation.engine.Theme) = p(c).edit().putString("theme", t.name).apply()
     fun lastVenue(c: Context) = p(c).getString("venue", "") ?: ""

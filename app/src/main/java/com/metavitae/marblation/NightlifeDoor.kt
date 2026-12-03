@@ -107,6 +107,14 @@ class NightlifeDoor(ctx: Context, val game: String, private val log: (String) ->
         }.apply { isDaemon = true; start() }
     }
 
+    /** Is [code] the bar's player code today? GET /code (blocking: call off the main thread). true / false, or null when the
+     *  door can't answer (not heard, offline, or an older Nightlife without /code): then the game accepts the code as typed. */
+    fun checkCode(code: String): Boolean? {
+        val r = http("GET", "/code?c=" + java.net.URLEncoder.encode(code, "UTF-8"), null) ?: return null
+        if (r.first != 200) return null
+        return try { org.json.JSONObject(r.second).let { if (it.has("ok")) it.getBoolean("ok") else null } } catch (_: Exception) { null }
+    }
+
     fun join(name: String) = send("/join", "{\"game\":${q(game)},\"name\":${q(name)}}")
 
     /** The live match id, asked straight from the door (blocking: call off the main thread). Null between matches or offline. */
