@@ -127,20 +127,50 @@ class BuildActivity : Activity(), GLSurfaceView.Renderer {
     private val fixM = FloatArray(16); private val tmpM = FloatArray(16)
     private lateinit var roomBtn: TextView
     private var roomBtnDo: () -> Unit = {}
+    // founder 12-02: "adapt to the place's availabilities for markers": its own picture or sign ("place"), or the Marblation card ("card")
+    @Volatile private var roomImg = "place"
+    @Volatile private var teachImg = "place"
+    private var lookDist = 1f                        // how close to stand to see it again, from its size (m)
     /** the picture's pose kept upright: position, and only the turn (yaw) from it (Beerfly, 12-02) */
     private fun upright(p: Pose): Pose { val xa = p.xAxis; val yaw = kotlin.math.atan2(-xa[2], xa[0]); return Pose(p.translation, floatArrayOf(0f, kotlin.math.sin(yaw / 2f), 0f, kotlin.math.cos(yaw / 2f))) }
     private fun showRoomBtn(text: String?, f: () -> Unit = {}) = ui.post { roomBtnDo = f; if (text == null) roomBtn.visibility = View.GONE else { roomBtn.text = text; roomBtn.visibility = View.VISIBLE } }
+    private fun distText(d: Float) = if (d < 1f) "%.0f cm".format(d * 100) else "%.1f m".format(d)
+    private fun roomThing() = if (roomImg == "card") (if (es) "la tarjeta de Marblation" else "the Marblation card") else (if (es) "la imagen del cuarto" else "the room's picture")
 
+    // ---- one clean panel over the camera; everything else hides until it closes (founder 12-02: "Screen over screens. No logic of events.")
+    private lateinit var panel: LinearLayout; private lateinit var panelTitle: TextView; private lateinit var panelSub: TextView; private lateinit var panelBtns: LinearLayout
+    private var hiddenViews: List<View> = emptyList()
+    private fun showPanel(title: String, sub: String, vararg btns: Pair<String, () -> Unit>) = ui.post {
+        if (panel.visibility != View.VISIBLE) { hiddenViews = listOf<View>(tray, nudges, results, fallbackBtn, roomBtn, bubble).filter { it.visibility == View.VISIBLE }; for (v in hiddenViews) v.visibility = View.GONE }
+        panelTitle.text = title; panelSub.text = sub; panelBtns.removeAllViews()
+        for ((k, bt) in btns.withIndex()) panelBtns.addView(Look.button(this, bt.first, main = k == 0) { bt.second() }.apply { textSize = 15f },
+            LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply { topMargin = Look.dpi(this@BuildActivity, 10f) })
+        panel.visibility = View.VISIBLE
+    }
+    private fun closePanel(restore: Boolean = true) = ui.post { panel.visibility = View.GONE; if (restore) for (v in hiddenViews) if (v !== bubble) v.visibility = View.VISIBLE; hiddenViews = emptyList() }
+
+    /** Step 1 of a new track: what this place has to remember the room by */
     private fun teachRoom() {
-        teachStep = true; markMode = true
+        teachStep = true; teaching = false; markMode = false; setBtn.text = "Set it"; showRoomBtn(null); overlay.postInvalidate()
+        Diary.note(this, "ROOM step shown")
+        showPanel(if (es) "Paso 1 · cómo recordar este cuarto" else "Step 1 · how to remember this room",
+            if (es) "Si sales de la app, el teléfono pierde el cuarto. Elige lo que tiene este lugar: con una mirada, la pista regresa." else "If you leave the app, the phone loses the room. Pick what this place has: one look at it brings the track back.",
+            (if (es) "🖼 Un cuadro, póster o letrero" else "🖼 A picture, poster or sign") to { closePanel(); photoStep() },
+            (if (es) "🃏 La tarjeta de Marblation, fija en un lugar" else "🃏 The Marblation card, fixed in place") to { closePanel(); cardStep() },
+            (if (es) "No hay nada: saltar" else "Nothing here: skip") to { closePanel(); teachStep = false; Diary.note(this, "ROOM skipped"); say(if (es) "WALT  Sin imagen: si sales de la app, se pierde la pista. Empieza con la línea de salida." else "WALT  No picture: leaving the app loses the track. Start with the start line.") })
+    }
+    private fun photoStep() {
+        teachImg = "place"; markMode = true
         setBtn.text = if (es) "📸 Recordar esta imagen" else "📸 Remember this picture"
-        say(if (es) "WALT  Primero, la imagen del cuarto: llena el cuadro con algo plano y con detalle en la pared (un cuadro, un póster), a uno o dos metros, y toca 📸. Si sales de la app, con mirarla vuelve la pista." else "WALT  First, the room's picture: fill the square with something flat and detailed on the wall (a painting, a poster), a metre or two away, and tap 📸. If you leave the app, one look at it brings the track back.")
-        showRoomBtn(if (es) "Saltar (si sales de la app, se pierde la pista)" else "Skip (leaving the app loses the track)") {
-            teachStep = false; teaching = false; markMode = false; setBtn.text = "Set it"; showRoomBtn(null); overlay.postInvalidate()
-            Diary.note(this, "ROOM picture skipped"); say(if (es) "WALT  Sin imagen. Empieza con la línea de salida." else "WALT  No picture. Start with the start line.")
-        }
-        overlay.postInvalidate()
-        Diary.note(this, "ROOM picture step shown")
+        say(if (es) "WALT  Llena el cuadro con algo plano y con detalle (cuadro, póster, menú, letrero) y toca 📸." else "WALT  Fill the square with something flat and detailed (a painting, poster, menu, sign) and tap 📸.")
+        showRoomBtn(if (es) "← Otra opción" else "← Other choice") { teachRoom() }
+        overlay.postInvalidate(); Diary.note(this, "ROOM photo chosen")
+    }
+    private fun cardStep() {
+        teachImg = "card"; teaching = true; teachAt = System.currentTimeMillis(); picSeen = 0
+        say(if (es) "WALT  Apunta a la tarjeta de Marblation un momento, sin moverte, hasta que diga recordada." else "WALT  Point at the Marblation card a moment, holding still, until it says remembered.")
+        showRoomBtn(if (es) "← Otra opción" else "← Other choice") { teachRoom() }
+        Diary.note(this, "ROOM card chosen")
     }
 
     /** GL thread: the track (old map) moves into Google AR's new map, new anchors; the race view stops needing [fix] */
@@ -168,7 +198,7 @@ class BuildActivity : Activity(), GLSurfaceView.Renderer {
         picRef = nr; relocating = false
         for (sp in spots) { sp.anchor?.detach(); sp.anchor = null; sp.drifted = false }
         Diary.note(this, "ROOM back from the picture in %.1f s (mode $mode)".format((System.currentTimeMillis() - relocFrom) / 1000f))
-        showRoomBtn(null)
+        closePanel()
         ui.post { say(if (es) "CHUY  ¡Ahí está el cuarto! La pista volvió." else "CHUY  There's the room! The track is back.") }
     }
 
@@ -235,7 +265,7 @@ class BuildActivity : Activity(), GLSurfaceView.Renderer {
             .setMessage(if (es) "Para encontrarla la próxima vez, toma una foto de algo plano y especial del lugar: un póster, una pared con dibujos, un letrero, un menú. (Una lámpara o una botella no sirven: no son planas.)" else "To find it next time, take a photo of something flat and special here: a poster, a patterned wall, a sign, a menu board. (A lamp or a bottle won't do: they aren't flat.)")
             .setView(box)
             .apply {
-                if (roomPic && placeBitmap != null) setPositiveButton(if (es) "💾 Con la imagen del cuarto" else "💾 With the room's picture") { _, _ -> saveWithRoomPic(venue.text.toString().trim().ifEmpty { "Bar" }, name.text.toString().trim().ifEmpty { "Track" }) }
+                if (roomPic && (roomImg == "card" || placeBitmap != null)) setPositiveButton(if (es) "💾 Con " + roomThing() else "💾 With " + roomThing()) { _, _ -> saveWithRoomPic(venue.text.toString().trim().ifEmpty { "Bar" }, name.text.toString().trim().ifEmpty { "Track" }) }
                 else setPositiveButton(if (es) "📸 Foto de una marca" else "📸 Photo of a mark") { _, _ -> beginMark(venue.text.toString().trim().ifEmpty { "Bar" }, name.text.toString().trim().ifEmpty { "Track" }) }
             }
             .setNeutralButton(if (es) "Sin foto" else "No photo") { _, _ -> saveFallback(venue.text.toString().trim().ifEmpty { "Bar" }, name.text.toString().trim().ifEmpty { "Track" }) }
@@ -244,16 +274,19 @@ class BuildActivity : Activity(), GLSurfaceView.Renderer {
     }
     private var markFor: Pair<String, String>? = null
     /** saving with the room's picture already known: no second photo; it needs one recent look at the picture */
+    private var savingRef = "place"
     private fun saveWithRoomPic(v: String, n: String) {
-        val b = placeBitmap ?: return
-        try { Tracks.markerFile(this, v, n).outputStream().use { b.compress(android.graphics.Bitmap.CompressFormat.PNG, 100, it) } } catch (e: Exception) { Diary.note(this, "SAVE picture file failed: $e") }
+        savingRef = roomImg
+        if (roomImg == "place") { val b = placeBitmap ?: return
+            try { Tracks.markerFile(this, v, n).outputStream().use { b.compress(android.graphics.Bitmap.CompressFormat.PNG, 100, it) } } catch (e: Exception) { Diary.note(this, "SAVE picture file failed: $e") } }
         // where the picture was last seen in Google AR's current map is enough (forgotten when the app is left); no second look
         // (test 12-02: asking for one timed out and the track was saved by its start line)
-        val pose = markerPose["place"]
-        if (pose != null && !relocating) saveTrack(v, n, "place", pose)
-        else { saving = v to n; savingAt = System.currentTimeMillis(); say(if (es) "WALT  Apunta un momento a la imagen del cuarto para guardar." else "WALT  Point at the room's picture for a moment to save.") }
+        val pose = markerPose[roomImg]
+        if (pose != null && !relocating) saveTrack(v, n, roomImg, pose)
+        else { saving = v to n; savingAt = System.currentTimeMillis(); say(if (es) "WALT  Apunta un momento a ${roomThing()} para guardar." else "WALT  Point at ${roomThing()} for a moment to save.") }
     }
     private fun beginMark(v: String, n: String) {
+        savingRef = "place"
         // saving from the results card (founder 12-02: "couldn't go beyond that"): the 📸 button lives in the tray, so back to building
         if (mode == Mode.DONE) { results.visibility = View.GONE; mode = Mode.BUILD; tray.visibility = View.VISIBLE; nudges.visibility = View.VISIBLE; refreshCounter() }
         markFor = v to n; markMode = true
@@ -286,7 +319,8 @@ class BuildActivity : Activity(), GLSurfaceView.Renderer {
             placeBitmap = bmp; placeWidth = width
             if (teachStep) {
                 markMode = false; teaching = true; teachAt = System.currentTimeMillis(); picSeen = 0
-                Diary.note(this, "ROOM picture photographed: %.2f m wide at %.1f m, learning".format(width, d))
+                lookDist = (width * 3.5f).coerceIn(0.4f, 2.5f)
+                Diary.note(this, "ROOM picture photographed: %.2f m wide at %.1f m, learning (look again from about %.1f m)".format(width, d, lookDist))
                 ui.post { say(if (es) "WALT  Sigue apuntándole un momento, sin moverte…" else "WALT  Keep pointing at it a moment, hold still…") }
                 overlay.postInvalidate(); reloadImages(); return
             }
@@ -341,8 +375,16 @@ class BuildActivity : Activity(), GLSurfaceView.Renderer {
     /** The theme being raced (home screen); a saved track brings its own. */
     private val theme by lazy { Prefs.theme(this) }
 
+    companion object {
+        /** the open track screen, if any: opening the app from its icon goes back to it (founder 12-02) */
+        @Volatile var live: java.lang.ref.WeakReference<BuildActivity>? = null
+        fun open(): BuildActivity? = live?.get()?.takeIf { !it.isFinishing && !it.isDestroyed }
+    }
+
     override fun onCreate(b: Bundle?) {
         super.onCreate(b)
+        open()?.let { if (it !== this) { Diary.note(this, "an older track screen was closed for the new one"); it.finish() } }
+        live = java.lang.ref.WeakReference(this)
         intent.getStringExtra("venue")?.let { v -> Tracks.find(this, v, intent.getStringExtra("track") ?: "")?.let { t -> if (t.theme != Prefs.theme(this)) Prefs.setTheme(this, t.theme) } }
         window.addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON or WindowManager.LayoutParams.FLAG_FULLSCREEN)
         music = Music(this).also { it.theme = theme }
@@ -376,6 +418,11 @@ class BuildActivity : Activity(), GLSurfaceView.Renderer {
         fallbackBtn = Look.button(this, if (Prefs.spanish(this)) "Sin marca: ponla desde la salida" else "No mark? Lay it from the start line") { loadByStart = true; fallbackBtn.visibility = View.GONE; choose(Piece.START); say(if (es) "WALT  Apunta adonde estaba la línea de salida y toca Set it." else "WALT  Point where the start line was and tap Set it.") }.apply { textSize = 14f; visibility = View.GONE }
         root.addView(fallbackBtn, FrameLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT, Gravity.CENTER_HORIZONTAL or Gravity.TOP).apply { topMargin = Look.dpi(this@BuildActivity, 150f) })
         roomBtn = Look.button(this, "") { roomBtnDo() }.apply { textSize = 14f; visibility = View.GONE }
+        panel = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL; background = Look.glass(this@BuildActivity, 22f, Look.PANEL, Look.RIM); setPadding(m + m / 2, m + m / 2, m + m / 2, m + m / 2); visibility = View.GONE; isClickable = true }
+        panelTitle = Look.text(this, "", 20f, true); panelSub = Look.text(this, "", 14f, false, 0xDDFFFFFF.toInt())
+        panelBtns = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
+        panel.addView(panelTitle); panel.addView(panelSub, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply { topMargin = Look.dpi(this@BuildActivity, 8f) })
+        panel.addView(panelBtns, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply { topMargin = Look.dpi(this@BuildActivity, 8f) })
         root.addView(roomBtn, FrameLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT, Gravity.CENTER_HORIZONTAL or Gravity.TOP).apply { topMargin = Look.dpi(this@BuildActivity, 150f) })
 
         bubble = Look.text(this, "", 14f).apply {
@@ -439,6 +486,9 @@ class BuildActivity : Activity(), GLSurfaceView.Renderer {
         results = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL; background = Look.glass(this@BuildActivity, 20f, Look.PANEL, Look.RIM); setPadding(m, m, m, m); visibility = View.GONE }
         root.addView(results, FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT, Gravity.CENTER).apply { setMargins(m, 0, m, 0) })
 
+        // the one clean panel (room step, welcome back) sits over everything
+        val pm = Look.dpi(this, 16f)
+        root.addView(panel, FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT, Gravity.CENTER).apply { setMargins(pm, 0, pm, 0) })
         setContentView(root)
         choose(Piece.START)
         paintLaps(); paintKinds()
@@ -557,6 +607,7 @@ class BuildActivity : Activity(), GLSurfaceView.Renderer {
     }
 
     private fun say(text: String) {
+        if (::panel.isInitialized && panel.visibility == View.VISIBLE) return   // one thing on screen at a time
         bubble.text = text; bubble.visibility = View.VISIBLE
         bubble.alpha = 0f; bubble.translationY = -12f
         bubble.animate().alpha(1f).translationY(0f).setDuration(180).start()
@@ -620,10 +671,11 @@ class BuildActivity : Activity(), GLSurfaceView.Renderer {
         if (needReloc && oldRef != null) {
             needReloc = false; relocating = true; relocFrom = System.currentTimeMillis(); picSeen = 0
             Diary.note(this, "FIND the room's picture (back in the app, mode $mode)")
-            say(if (es) "WALT  ¡Volviste! Mira la imagen del cuarto: la pista regresa en cuanto el teléfono la vea." else "WALT  You're back! Look at the room's picture: the track returns as soon as the phone sees it.")
-            showRoomBtn(if (es) "¿No la encuentras? Deja la pista como está" else "Can't find it? Keep the track as it is") {
-                relocating = false; showRoomBtn(null); Diary.note(this, "FIND gave up after %.0f s: track kept as it was".format((System.currentTimeMillis() - relocFrom) / 1000f))
-            }
+            showPanel(if (es) "¡Bienvenido de vuelta!" else "Welcome back!",
+                if (es) "Mira ${roomThing()} desde unos ${distText(lookDist)}. La pista regresa en cuanto el teléfono la vea." else "Look at ${roomThing()} from about ${distText(lookDist)}. The track comes back as soon as the phone sees it.",
+                (if (es) "¿No la encuentras? Deja la pista como está" else "Can't find it? Keep the track as it is") to {
+                    relocating = false; closePanel(); Diary.note(this, "FIND gave up after %.0f s: track kept as it was".format((System.currentTimeMillis() - relocFrom) / 1000f))
+                })
         }
         gl.onResume()
         link.open()
@@ -636,7 +688,7 @@ class BuildActivity : Activity(), GLSurfaceView.Renderer {
         if (roomPic && spots.isNotEmpty() && (picRef != null || needReloc || relocating)) { if (!needReloc && !relocating) oldRef = picRef; needReloc = true; relocating = false; Diary.note(this, "app left during $mode: the room's picture will bring the track back") }
         markerPose.clear(); markerAt.clear(); picSeen = 0; picRef = null
         if (mode == Mode.RACE) race?.let { Diary.note(this, raceReport(it, (System.currentTimeMillis() - raceT0) / 1000f, false)) }; super.onPause(); gl.onPause(); session?.pause(); ui.removeCallbacks(hello); door.stopOffer(); talk?.stop(); music.stopTune() }
-    override fun onDestroy() { super.onDestroy(); session?.close(); talk?.shutdown(); music.release(); link.close(); door.close(); share.close() }
+    override fun onDestroy() { if (live?.get() === this) live = null; super.onDestroy(); session?.close(); talk?.shutdown(); music.release(); link.close(); door.close(); share.close() }
     override fun onRequestPermissionsResult(rc: Int, p: Array<out String>, r: IntArray) { super.onRequestPermissionsResult(rc, p, r); if (r.firstOrNull() == PackageManager.PERMISSION_GRANTED) recreate() else say("The camera is needed to point at places in the bar.") }
 
     private val hello = object : Runnable { override fun run() { link.broadcast("HELLO", mode.name); ui.postDelayed(this, 2000) } }
@@ -690,16 +742,17 @@ class BuildActivity : Activity(), GLSurfaceView.Renderer {
             updateSpots()
             if (frames++ % 30 == 0L) for (pl in s.getAllTrackables(Plane::class.java)) if (pl.trackingState == TrackingState.TRACKING && pl.type == Plane.Type.HORIZONTAL_DOWNWARD_FACING) { val y = pl.centerPose.ty(); if (stage.ceilingY.isNaN() || y > stage.ceilingY) stage.ceilingY = y }
             var placeNow = false
+            val watch = if (teaching) teachImg else roomImg
             for (img in frame.getUpdatedTrackables(AugmentedImage::class.java))
-                if (img.trackingState == TrackingState.TRACKING && img.trackingMethod == AugmentedImage.TrackingMethod.FULL_TRACKING) { markerPose[img.name] = img.centerPose; markerAt[img.name] = System.currentTimeMillis(); if (img.name == "place") placeNow = true }
+                if (img.trackingState == TrackingState.TRACKING && img.trackingMethod == AugmentedImage.TrackingMethod.FULL_TRACKING) { markerPose[img.name] = img.centerPose; markerAt[img.name] = System.currentTimeMillis(); if (img.name == watch) placeNow = true }
             picSeen = if (placeNow) picSeen + 1 else 0
-            if (picSeen >= 12) markerPose["place"]?.let { pp ->
-                if (teaching && (markerAt["place"] ?: 0L) > teachAt) {
-                    teaching = false; teachStep = false; roomPic = true; picRef = upright(pp)
-                    Diary.note(this, "ROOM picture learned in %.1f s".format((System.currentTimeMillis() - teachAt) / 1000f))
+            if (picSeen >= 12) markerPose[watch]?.let { pp ->
+                if (teaching && (markerAt[watch] ?: 0L) > teachAt) {
+                    teaching = false; teachStep = false; roomPic = true; roomImg = teachImg; picRef = upright(pp); if (roomImg == "card") lookDist = 0.6f
+                    Diary.note(this, "ROOM ${roomImg} learned in %.1f s (look again from about %.1f m)".format((System.currentTimeMillis() - teachAt) / 1000f, lookDist))
                     showRoomBtn(null)
-                    ui.post { setBtn.text = "Set it"; overlay.postInvalidate(); music.set(); say(if (es) "CHUY  ¡Recordada ✓! Ahora, la línea de salida." else "CHUY  Remembered ✓! Now, the start line.") }
-                } else if (relocating && (markerAt["place"] ?: 0L) > relocFrom) relocated(pp)
+                    ui.post { setBtn.text = "Set it"; overlay.postInvalidate(); music.set(); say(if (es) "CHUY  ¡Recordada ✓! Para traer la pista de vuelta, mírala a unos ${distText(lookDist)}. Ahora, la línea de salida." else "CHUY  Remembered ✓! To bring the track back, look at it from about ${distText(lookDist)}. Now, the start line.") }
+                } else if (relocating && (markerAt[watch] ?: 0L) > relocFrom) relocated(pp)
                 else if (roomPic && !relocating) picRef = upright(pp)
                 Unit
             }
@@ -708,8 +761,8 @@ class BuildActivity : Activity(), GLSurfaceView.Renderer {
                 postLabels(emptyList(), lost = false); return
             }
             if (captureRequest) { captureRequest = false; capture(frame, cam) }
-            saving?.let { (v, n) -> val at = markerAt["place"] ?: 0L; if (at > savingAt) { saving = null; markerPose["place"]?.let { saveTrack(v, n, "place", it) } } else if (System.currentTimeMillis() - savingAt > 12000) { saving = null; saveFallback(v, n) }; Unit }
-            pendingLoad?.let { pl -> if (!loadByStart && pl.ref != "start") { val at = markerAt[pl.ref] ?: 0L; if (at > loadStartedAt) markerPose[pl.ref]?.let { placeAll(pl, it); if (pl.ref == "place") { roomPic = true; picRef = upright(it) } } } }
+            saving?.let { (v, n) -> val at = markerAt[savingRef] ?: 0L; if (at > savingAt) { saving = null; markerPose[savingRef]?.let { saveTrack(v, n, savingRef, it) } } else if (System.currentTimeMillis() - savingAt > 12000) { saving = null; saveFallback(v, n) }; Unit }
+            pendingLoad?.let { pl -> if (!loadByStart && pl.ref != "start") { val at = markerAt[pl.ref] ?: 0L; if (at > loadStartedAt) markerPose[pl.ref]?.let { placeAll(pl, it); if (pl.ref == "place" || pl.ref == "card") { roomPic = true; roomImg = pl.ref; picRef = upright(it); lookDist = if (pl.ref == "card") 0.6f else (pl.markerWidth * 3.5f).coerceIn(0.4f, 2.5f) } } } }
             if (mode == Mode.BUILD) aim(frame, cam)
             if (setRequest) { setRequest = false; val pl = pendingLoad; if (markMode) { captureRequest = true } else if (pl != null && (loadByStart || pl.ref == "start")) aimPlaced?.let { a -> placeAll(pl, startRefFrom(pl, a)) } else setPiece() }
             val now = System.currentTimeMillis()
@@ -867,6 +920,7 @@ class BuildActivity : Activity(), GLSurfaceView.Renderer {
 
     // ---------- the race ----------
     private fun startRace() {
+        if (relocating || teachStep) { Diary.note(this, "RACE tapped while ${if (relocating) "finding the room" else "on the room step"}: ignored"); return }
         val r0 = route ?: return
         if (!r0.ready()) { say("WALT  " + (r0.problems.firstOrNull() ?: "Place the start line, then close the loop or place the bell.")); return }
         val blinking = spots.withIndex().filter { it.value.drifted }.map { it.index + 1 }

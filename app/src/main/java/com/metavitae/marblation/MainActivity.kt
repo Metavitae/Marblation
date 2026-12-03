@@ -16,7 +16,13 @@ import com.google.ar.core.ArCoreApk
 class MainActivity : Activity() {
     private lateinit var root: FrameLayout
     override fun onCreate(b: Bundle?) {
-        super.onCreate(b); render()
+        super.onCreate(b)
+        // opened from the app icon while a track is still open: straight back to it, no opening, no second screen (founder 12-02)
+        if (b == null && intent?.action == Intent.ACTION_MAIN && BuildActivity.open() != null) {
+            Diary.note(this, "app icon: back to the open track")
+            startActivity(Intent(this, BuildActivity::class.java).addFlags(Intent.FLAG_ACTIVITY_REORDER_TO_FRONT or Intent.FLAG_ACTIVITY_NEW_TASK)); finish(); overridePendingTransition(0, 0); return
+        }
+        render()
         // the Kithe opening plays at every open of the app (founder); one tap skips it
         if (b == null) { startActivity(Intent(this, IntroActivity::class.java)); overridePendingTransition(0, 0) }
     }
