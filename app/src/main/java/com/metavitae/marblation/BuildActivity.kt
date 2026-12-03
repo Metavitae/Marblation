@@ -147,7 +147,7 @@ class BuildActivity : Activity(), GLSurfaceView.Renderer {
     private fun upright(p: Pose): Pose { val xa = p.xAxis; val yaw = kotlin.math.atan2(-xa[2], xa[0]); return Pose(p.translation, floatArrayOf(0f, kotlin.math.sin(yaw / 2f), 0f, kotlin.math.cos(yaw / 2f))) }
     private fun showRoomBtn(text: String?, f: () -> Unit = {}) = ui.post { roomBtnDo = f; if (text == null) roomBtn.visibility = View.GONE else { roomBtn.text = text; roomBtn.visibility = View.VISIBLE } }
     private fun distText(d: Float) = if (d < 1f) "%.0f cm".format(d * 100) else "%.1f m".format(d)
-    private fun roomThing() = if (roomImg == "card") (if (es) "la tarjeta de Marblation" else "the Marblation card") else (if (es) "la imagen del cuarto" else "the room's picture")
+    private fun roomThing() = if (twoPics) (if (es) "las dos imágenes del cuarto" else "the room's two pictures") else if (roomImg == "card") (if (es) "la tarjeta de Marblation" else "the Marblation card") else (if (es) "la imagen del cuarto" else "the room's picture")
 
     // ---- one clean panel over the camera; everything else hides until it closes (founder 12-02: "Screen over screens. No logic of events.")
     private lateinit var panel: LinearLayout; private lateinit var panelTitle: TextView; private lateinit var panelSub: TextView; private lateinit var panelBtns: LinearLayout
@@ -192,6 +192,51 @@ class BuildActivity : Activity(), GLSurfaceView.Renderer {
         Diary.note(this, "ROOM card chosen")
     }
 
+    // founder 12-02: after coming back pieces jumped one by one (fresh map, anchors moving apart while it settles). For 20 s the
+    // room's pictures hold the whole track instead (rigidly, no anchors), then normal anchors take over.
+    private var settleUntil = 0L; private var settleRels: List<Pose> = emptyList(); private var settleWalls: List<FloatArray?> = emptyList(); private var settleLast = 0L
+    private fun roomRefNow(): Pose? {
+        val now = System.currentTimeMillis()
+        fun fresh(k: String) = now - (markerAt[k] ?: 0L) < 300
+        return if (twoPics) { val a = markerPose["place"]; val b = markerPose["place2"]; if (a != null && b != null && (fresh("place") || fresh("place2"))) pairRef(a, b) else null }
+        else if (roomPic) markerPose[roomImg]?.takeIf { fresh(roomImg) }?.let { upright(it) } else null
+    }
+    /** GL thread */
+    private fun startSettle() {
+        val r = picRef ?: return; val inv = r.inverse()
+        settleRels = spots.map { sp -> val p = sp.placed; inv.compose(Tracks.pieceToPose(p.x, p.y, p.z, p.yaw)) }
+        settleWalls = spots.map { sp -> sp.wall?.let { inv.transformPoint(it) } }
+        for (sp in spots) { sp.anchor?.detach(); sp.anchor = null; sp.drifted = false }
+        settleUntil = System.currentTimeMillis() + 20000
+        Diary.note(this, "ROOM pictures hold the track for 20 s while Google AR settles")
+    }
+    /** GL thread, every frame */
+    private fun settleTick() {
+        if (settleUntil == 0L) return
+        val now = System.currentTimeMillis(); val s = session ?: return
+        if (spots.size != settleRels.size || now > settleUntil) {   // done (or the track was changed): normal anchors from here
+            settleUntil = 0L
+            for (sp in spots) if (sp.anchor == null) { val p = sp.placed
+                sp.anchor = try { s.createAnchor(Pose(floatArrayOf(p.x, p.y, p.z), floatArrayOf(0f, 0f, 0f, 1f))) } catch (e: Exception) { null }
+                sp.offset[0] = 0f; sp.offset[1] = 0f; sp.offset[2] = 0f; sp.t0 = floatArrayOf(p.x, p.y, p.z); sp.last = sp.t0.clone(); sp.drifted = false }
+            Diary.note(this, "ROOM settled: normal anchors again"); return
+        }
+        if (now - settleLast < 400) return
+        val r = roomRefNow() ?: return; settleLast = now
+        var moved = 0f
+        for ((i, sp) in spots.withIndex()) {
+            val np = r.compose(settleRels[i]); val p = sp.placed
+            moved = maxOf(moved, kotlin.math.abs(np.tx() - p.x) + kotlin.math.abs(np.ty() - p.y) + kotlin.math.abs(np.tz() - p.z))
+        }
+        if (moved < 0.03f) return
+        for ((i, sp) in spots.withIndex()) {
+            val np = r.compose(settleRels[i]); val p = sp.placed
+            p.x = np.tx(); p.y = np.ty(); p.z = np.tz(); p.yaw = Tracks.yawOf(np)
+            settleWalls[i]?.let { w -> val q = r.transformPoint(w); sp.wall?.let { it[0] = q[0]; it[1] = q[1]; it[2] = q[2] } }
+        }
+        picRef = r; routeDirty = true
+    }
+
     /** GL thread: the track (old map) moves into Google AR's new map, new anchors; the race view stops needing [fix] */
     private fun bake(t: Pose) {
         val s = session ?: return
@@ -207,6 +252,7 @@ class BuildActivity : Activity(), GLSurfaceView.Renderer {
         }
         fix = null; routeDirty = true
         Diary.note(this, "ROOM track moved into the new map (${spots.size} pieces)")
+        if (picRef != null) startSettle()
         ui.post { refreshCounter() }
     }
 
@@ -264,12 +310,14 @@ class BuildActivity : Activity(), GLSurfaceView.Renderer {
 
     private fun startLoad(t: Tracks.Saved) {
         pendingLoad = t; loadStartedAt = System.currentTimeMillis(); loadByStart = false
-        if (t.ref == "place") { val f = Tracks.markerFile(this, t.venue, t.name); if (f.exists()) { placeBitmap = android.graphics.BitmapFactory.decodeFile(f.path); placeWidth = t.markerWidth } }
+        if (t.ref == "place" || t.ref == "pair") { val f = Tracks.markerFile(this, t.venue, t.name); if (f.exists()) { placeBitmap = android.graphics.BitmapFactory.decodeFile(f.path); placeWidth = t.markerWidth } }
+        if (t.ref == "pair") { val f = Tracks.markerFile2(this, t.venue, t.name); if (f.exists()) { pic2Bitmap = android.graphics.BitmapFactory.decodeFile(f.path); pic2Width = t.markerWidth2 } }
         Diary.note(this, "LOAD ${t.venue} / ${t.name}: ${t.pieces.size} pieces, by ${t.ref}")
         ui.postDelayed({
             when (t.ref) {
                 "place" -> say(if (es) "WALT  Apunta a la marca del lugar que fotografiaste en ${t.venue}." else "WALT  Point at the place's mark you photographed at ${t.venue}.")
                 "card" -> say(if (es) "WALT  Apunta a la tarjeta de Marblation." else "WALT  Point at the Marblation start card.")
+                "pair" -> say(if (es) "WALT  Mira las dos imágenes del cuarto que fotografiaste en ${t.venue}, una y luego la otra." else "WALT  Look at the room's two pictures you photographed at ${t.venue}, one then the other.")
                 else -> say(if (es) "WALT  Apunta adonde estaba la línea de salida y toca Set it." else "WALT  Point where the start line was and tap Set it.")
             }
             if (t.ref != "start") fallbackBtn.visibility = View.VISIBLE else choose(Piece.START)
@@ -326,6 +374,15 @@ class BuildActivity : Activity(), GLSurfaceView.Renderer {
     /** saving with the room's picture already known: no second photo; it needs one recent look at the picture */
     private var savingRef = "place"
     private fun saveWithRoomPic(v: String, n: String) {
+        if (twoPics) {
+            savingRef = "pair"
+            for ((b, f) in listOf(placeBitmap to Tracks.markerFile(this, v, n), pic2Bitmap to Tracks.markerFile2(this, v, n))) b?.let { bm ->
+                try { f.outputStream().use { bm.compress(android.graphics.Bitmap.CompressFormat.PNG, 100, it) } } catch (e: Exception) { Diary.note(this, "SAVE picture file failed: $e") } }
+            val a = markerPose["place"]; val b = markerPose["place2"]
+            if (a != null && b != null && !relocating) saveTrack(v, n, "pair", pairRef(a, b))
+            else { saving = v to n; savingAt = System.currentTimeMillis(); say(if (es) "WALT  Mira las dos imágenes del cuarto un momento para guardar." else "WALT  Look at both of the room's pictures a moment to save.") }
+            return
+        }
         savingRef = roomImg
         if (roomImg == "place") { val b = placeBitmap ?: return
             try { Tracks.markerFile(this, v, n).outputStream().use { b.compress(android.graphics.Bitmap.CompressFormat.PNG, 100, it) } } catch (e: Exception) { Diary.note(this, "SAVE picture file failed: $e") } }
@@ -403,11 +460,12 @@ class BuildActivity : Activity(), GLSurfaceView.Renderer {
         val rels = spots.map { sp -> val p = sp.placed
             val f = fix ?: Pose.IDENTITY
             Tracks.Rel(p.piece, Tracks.poseArray(inv.compose(f.compose(Tracks.pieceToPose(p.x, p.y, p.z, p.yaw)))), p.onWall, sp.wall?.let { inv.transformPoint(f.transformPoint(it)) }) }
-        Tracks.save(this, Tracks.Saved(v, n, ref, loop, laps, trackSize(), rels, System.currentTimeMillis(), if (ref == "place") placeWidth else 0f, theme))
+        Tracks.save(this, Tracks.Saved(v, n, ref, loop, laps, trackSize(), rels, System.currentTimeMillis(), if (ref == "place" || ref == "pair") placeWidth else 0f, theme, if (ref == "pair") pic2Width else 0f))
         Prefs.setVenue(this, v)
         Diary.note(this, "SAVED $v / $n: ${rels.size} pieces, found next time by $ref")
         ui.post { music.set(); say(when (ref) {
             "place" -> if (es) "CHUY  ¡Guardada! La próxima vez en $v, apúntale a esa marca." else "CHUY  Saved! Next time at $v, just point at that mark."
+            "pair" -> if (es) "CHUY  ¡Guardada con las dos imágenes! La próxima vez en $v, míralas y vuelve en su lugar." else "CHUY  Saved with both pictures! Next time at $v, look at them and it comes back in place."
             "card" -> if (es) "CHUY  ¡Guardada con la tarjeta! Déjala en su lugar." else "CHUY  Saved with the card! Leave it where it is."
             else -> if (es) "CHUY  Guardada. La próxima vez, apunta adonde estaba la línea de salida." else "CHUY  Saved. Next time, point where the start line was." }) }
     }
@@ -494,7 +552,7 @@ class BuildActivity : Activity(), GLSurfaceView.Renderer {
         bubble = Look.text(this, "", 14f).apply {
             background = Look.glass(this@BuildActivity, 16f, 0x38FF3D7F, 0x99FF3D7F.toInt()); setPadding(Look.dpi(context, 12f), Look.dpi(context, 10f), Look.dpi(context, 12f), Look.dpi(context, 10f)); visibility = View.GONE
         }
-        root.addView(bubble, FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT, Gravity.TOP).apply { setMargins(Look.dpi(this@BuildActivity, 72f), Look.dpi(this@BuildActivity, 92f), m, 0) })
+        root.addView(bubble, FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT, Gravity.TOP).apply { setMargins(m, Look.dpi(this@BuildActivity, 146f), m, 0) })
 
         // nudge: turn the piece, lift it, lower it (founder: nudge it, then tap to set)
         nudges = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
@@ -803,7 +861,7 @@ class BuildActivity : Activity(), GLSurfaceView.Renderer {
             // a race laid out in the old map: draw it through [fix] until it can be moved into this one
             fix?.let { t -> t.toMatrix(fixM, 0); Matrix.multiplyMM(tmpM, 0, view, 0, fixM, 0); System.arraycopy(tmpM, 0, view, 0, 16); val c = t.inverse().transformPoint(camPos); camPos[0] = c[0]; camPos[1] = c[1]; camPos[2] = c[2] }
 
-            updateSpots()
+            updateSpots(); settleTick()
             if (frames++ % 30 == 0L) for (pl in s.getAllTrackables(Plane::class.java)) if (pl.trackingState == TrackingState.TRACKING && pl.type == Plane.Type.HORIZONTAL_DOWNWARD_FACING) { val y = pl.centerPose.ty(); if (stage.ceilingY.isNaN() || y > stage.ceilingY) stage.ceilingY = y }
             var placeNow = false
             val watch = if (teaching) teachImg else roomImg
@@ -853,8 +911,16 @@ class BuildActivity : Activity(), GLSurfaceView.Renderer {
                 postLabels(emptyList(), lost = false); return
             }
             if (captureRequest) { captureRequest = false; capture(frame, cam) }
-            saving?.let { (v, n) -> val at = markerAt[savingRef] ?: 0L; if (at > savingAt) { saving = null; markerPose[savingRef]?.let { saveTrack(v, n, savingRef, it) } } else if (System.currentTimeMillis() - savingAt > 12000) { saving = null; saveFallback(v, n) }; Unit }
-            pendingLoad?.let { pl -> if (!loadByStart && pl.ref != "start") { val at = markerAt[pl.ref] ?: 0L; if (at > loadStartedAt) markerPose[pl.ref]?.let { placeAll(pl, it); if (pl.ref == "place" || pl.ref == "card") { roomPic = true; roomImg = pl.ref; picRef = upright(it); lookDist = if (pl.ref == "card") 0.6f else (pl.markerWidth * 3.5f).coerceIn(0.4f, 2.5f) } } } }
+            if (savingRef == "pair") saving?.let { (v, n) -> val a = markerPose["place"]; val b = markerPose["place2"]
+                if ((markerAt["place"] ?: 0L) > savingAt && (markerAt["place2"] ?: 0L) > savingAt && a != null && b != null) { saving = null; saveTrack(v, n, "pair", pairRef(a, b)) }
+                else if (System.currentTimeMillis() - savingAt > 20000) { saving = null; saveFallback(v, n) } }
+            else saving?.let { (v, n) -> val at = markerAt[savingRef] ?: 0L; if (at > savingAt) { saving = null; markerPose[savingRef]?.let { saveTrack(v, n, savingRef, it) } } else if (System.currentTimeMillis() - savingAt > 12000) { saving = null; saveFallback(v, n) }; Unit }
+            pendingLoad?.let { pl -> if (!loadByStart && pl.ref == "pair") {
+                val a = markerPose["place"]; val b = markerPose["place2"]
+                if ((steadyAt["place"] ?: 0L) > loadStartedAt && (steadyAt["place2"] ?: 0L) > loadStartedAt && a != null && b != null) {
+                    val r = pairRef(a, b); placeAll(pl, r); roomPic = true; roomImg = "place"; twoPics = true; picRef = r
+                    lookDist = (maxOf(pl.markerWidth, pl.markerWidth2) * 3.5f).coerceIn(0.4f, 2.5f); startSettle()
+                } } else if (!loadByStart && pl.ref != "start") { val at = markerAt[pl.ref] ?: 0L; if (at > loadStartedAt) markerPose[pl.ref]?.let { placeAll(pl, it); if (pl.ref == "place" || pl.ref == "card") { roomPic = true; roomImg = pl.ref; picRef = upright(it); lookDist = if (pl.ref == "card") 0.6f else (pl.markerWidth * 3.5f).coerceIn(0.4f, 2.5f) } } } }
             if (mode == Mode.BUILD) aim(frame, cam)
             if (setRequest) { setRequest = false; val pl = pendingLoad; if (markMode) { captureRequest = true } else if (pl != null && (loadByStart || pl.ref == "start")) aimPlaced?.let { a -> placeAll(pl, startRefFrom(pl, a)) } else setPiece() }
             val now = System.currentTimeMillis()

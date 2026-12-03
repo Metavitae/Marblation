@@ -14,15 +14,17 @@ import java.io.File
  */
 object Tracks {
     class Rel(val piece: Piece, val pose: FloatArray /* tx ty tz qx qy qz qw */, val onWall: Boolean, val wall: FloatArray?)
-    class Saved(val venue: String, val name: String, val ref: String, val loop: Boolean, val laps: Int, val size: Float, val pieces: List<Rel>, val at: Long, val markerWidth: Float = 0f, val theme: com.metavitae.marblation.engine.Theme = com.metavitae.marblation.engine.Theme.PUB)
+    class Saved(val venue: String, val name: String, val ref: String, val loop: Boolean, val laps: Int, val size: Float, val pieces: List<Rel>, val at: Long, val markerWidth: Float = 0f, val theme: com.metavitae.marblation.engine.Theme = com.metavitae.marblation.engine.Theme.PUB, val markerWidth2: Float = 0f)
 
     private fun dir(c: Context) = File(c.getExternalFilesDir(null) ?: c.filesDir, "tracks").apply { mkdirs() }
     /** The photo of the place's own marker (a poster, a patterned wall...), kept beside the track. */
     fun markerFile(c: Context, venue: String, name: String) = File(dir(c), file(c, venue, name).name.removeSuffix(".json") + ".png")
+    /** the room's second picture (ref "pair": the track's turn comes from the line between the two, founder 12-02) */
+    fun markerFile2(c: Context, venue: String, name: String) = File(dir(c), file(c, venue, name).name.removeSuffix(".json") + "_2.png")
     private fun file(c: Context, venue: String, name: String) = File(dir(c), (venue + "__" + name).replace(Regex("[^A-Za-z0-9áéíóúñÁÉÍÓÚÑ _-]"), "_") + ".json")
 
     fun save(c: Context, s: Saved) {
-        val o = JSONObject().put("venue", s.venue).put("name", s.name).put("ref", s.ref).put("loop", s.loop).put("laps", s.laps).put("size", s.size.toDouble()).put("at", s.at).put("markerWidth", s.markerWidth.toDouble()).put("theme", s.theme.name)
+        val o = JSONObject().put("venue", s.venue).put("name", s.name).put("ref", s.ref).put("loop", s.loop).put("laps", s.laps).put("size", s.size.toDouble()).put("at", s.at).put("markerWidth", s.markerWidth.toDouble()).put("theme", s.theme.name).put("markerWidth2", s.markerWidth2.toDouble())
         val arr = JSONArray()
         for (r in s.pieces) {
             val p = JSONObject().put("piece", r.piece.name).put("onWall", r.onWall).put("pose", JSONArray(r.pose.map { it.toDouble() }))
@@ -43,7 +45,7 @@ object Tracks {
                 val wall = if (p.has("wall")) p.getJSONArray("wall").let { a -> FloatArray(3) { a.getDouble(it).toFloat() } } else null
                 Rel(Piece.valueOf(p.getString("piece")), pose, p.getBoolean("onWall"), wall)
             }
-            Saved(o.getString("venue"), o.getString("name"), o.getString("ref"), o.getBoolean("loop"), o.getInt("laps"), o.getDouble("size").toFloat(), ps, o.getLong("at"), o.optDouble("markerWidth", 0.0).toFloat(), runCatching { com.metavitae.marblation.engine.Theme.valueOf(o.optString("theme", "PUB")) }.getOrDefault(com.metavitae.marblation.engine.Theme.PUB))
+            Saved(o.getString("venue"), o.getString("name"), o.getString("ref"), o.getBoolean("loop"), o.getInt("laps"), o.getDouble("size").toFloat(), ps, o.getLong("at"), o.optDouble("markerWidth", 0.0).toFloat(), runCatching { com.metavitae.marblation.engine.Theme.valueOf(o.optString("theme", "PUB")) }.getOrDefault(com.metavitae.marblation.engine.Theme.PUB), o.optDouble("markerWidth2", 0.0).toFloat())
         } catch (e: Exception) { null }
     }.sortedWith(compareBy<Saved> { it.venue.lowercase() }.thenByDescending { it.at })
 
