@@ -39,6 +39,12 @@ class MainActivity : Activity() {
         col.addView(Look.text(this, if (es) "Diez canicas, tu bar es la pista. Tema: " + Prefs.theme(this).es + "." else "Ten marbles. Your bar is the track. Theme: " + Prefs.theme(this).en + ".", 15f, false, 0xD9FFFFFF.toInt()), lpw(8f))
 
         val ar = arOk()
+        // a track still open (left with Back or Home): going back to it comes first, and a new one is clearly a new one (founder 12-02)
+        val open = BuildActivity.open()?.takeIf { it.hasTrack() }
+        if (open != null) {
+            col.addView(Look.button(this, if (es) "▶ Volver a tu pista" else "▶ Back to your track", main = true) { startActivity(Intent(this, BuildActivity::class.java).addFlags(Intent.FLAG_ACTIVITY_REORDER_TO_FRONT)) }, lpw(40f))
+            col.addView(Look.button(this, if (es) "Pista nueva (la abierta se pierde si no la guardaste)" else "New track (the open one is lost unless saved)") { startActivity(Intent(this, BuildActivity::class.java)) }.apply { textSize = 14f }, lpw(12f))
+        } else
         col.addView(Look.button(this, if (es) "Construir la pista" else "Build the track", main = ar) { if (ar) startActivity(Intent(this, BuildActivity::class.java)) }.apply { alpha = if (ar) 1f else 0.5f }, lpw(40f))
         if (!ar) col.addView(Look.text(this, if (es) "Este teléfono no tiene Google AR: puede ser el teléfono del público." else "This phone has no Google AR: it can be the fan's phone.", 13f, false, Look.WARN), lpw(8f))
         col.addView(Look.button(this, if (es) "Teléfono del público" else "Fan's phone", main = !ar) { startActivity(Intent(this, FanActivity::class.java)) }, lpw(12f))

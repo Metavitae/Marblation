@@ -10,6 +10,7 @@ import android.opengl.GLES11Ext
 import android.opengl.GLES20
 import android.opengl.GLSurfaceView
 import android.opengl.Matrix
+import android.content.Intent
 import android.os.Bundle
 import android.os.Handler
 import android.os.Looper
@@ -379,6 +380,14 @@ class BuildActivity : Activity(), GLSurfaceView.Renderer {
         /** the open track screen, if any: opening the app from its icon goes back to it (founder 12-02) */
         @Volatile var live: java.lang.ref.WeakReference<BuildActivity>? = null
         fun open(): BuildActivity? = live?.get()?.takeIf { !it.isFinishing && !it.isDestroyed }
+    }
+
+    fun hasTrack() = spots.isNotEmpty()
+    /** Back keeps the track: Home shows "Back to your track" (founder 12-02: leaving lost the track; he can't remember Back or Home) */
+    @Deprecated("Activity back") override fun onBackPressed() {
+        if (spots.isEmpty()) { @Suppress("DEPRECATION") super.onBackPressed(); return }
+        Diary.note(this, "BACK with a track: to Home, the track stays open")
+        startActivity(Intent(this, MainActivity::class.java).addFlags(Intent.FLAG_ACTIVITY_REORDER_TO_FRONT))
     }
 
     override fun onCreate(b: Bundle?) {
