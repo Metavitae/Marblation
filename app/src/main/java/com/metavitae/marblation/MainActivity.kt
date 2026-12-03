@@ -50,7 +50,8 @@ class MainActivity : Activity() {
         col.addView(Look.button(this, if (es) "Teléfono del público" else "Fan's phone", main = !ar) { startActivity(Intent(this, FanActivity::class.java)) }, lpw(12f))
         val saved = Tracks.all(this)
         if (ar && saved.isNotEmpty()) col.addView(Look.button(this, (if (es) "Pistas guardadas" else "Saved tracks") + " (${saved.size})") {
-            val items = saved.map { "${it.venue} · ${it.name} · ${it.pieces.size} " + (if (es) "piezas" else "pieces") + when (it.ref) { "place" -> " · 📸"; "card" -> " · 🃏"; else -> "" } }.toTypedArray()
+            // founder 12-03: a track needs a name, or at least its theme and the date ("Room · Track 4" said nothing)
+            val items = saved.map { Tracks.label(it, es) + "\n" + "${it.venue} · ${it.pieces.size} " + (if (es) "piezas" else "pieces") + when (it.ref) { "place" -> " · 📸"; "pair" -> " · 📸📸"; "card" -> " · 🃏"; else -> "" } }.toTypedArray()
             android.app.AlertDialog.Builder(this).setTitle(if (es) "¿Qué pista?" else "Which track?").setItems(items) { _, i ->
                 startActivity(Intent(this, BuildActivity::class.java).putExtra("venue", saved[i].venue).putExtra("track", saved[i].name)) }.show()
         }, lpw(12f))

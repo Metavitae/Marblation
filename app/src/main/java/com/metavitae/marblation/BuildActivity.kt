@@ -102,6 +102,26 @@ class BuildActivity : Activity(), GLSurfaceView.Renderer {
     private lateinit var counter: TextView; private lateinit var bubble: TextView; private lateinit var picked: TextView
     private lateinit var setBtn: TextView; private lateinit var raceBtn: TextView; private lateinit var testBtn: TextView
     private lateinit var tray: LinearLayout; private lateinit var nudges: LinearLayout
+    // the two pages of the track screen (founder 12-03, route 3): Build (pieces, Set it, arrows) and Race (kind, laps, Test roll, Race!)
+    private lateinit var bottom: LinearLayout; private lateinit var buildBox: LinearLayout; private lateinit var raceBox: LinearLayout
+    private lateinit var piecesRow: View; private lateinit var moveRow: LinearLayout; private lateinit var raceInfo: TextView
+    private lateinit var buildTab: TextView; private lateinit var raceTab: TextView
+    @Volatile private var racePage = false
+    private fun setPage(race: Boolean) {
+        if (race && replacing >= 0) cancelMove()
+        if (race != racePage) { racePage = race; music.tick(); Diary.note(this, "PAGE " + if (race) "Race" else "Build") }
+        paintPage()
+    }
+    /** shows the page's own tray; the Turn/Lift/Size arrows only on Build */
+    private fun paintPage() {
+        if (!::buildBox.isInitialized) return
+        buildBox.visibility = if (racePage) View.GONE else View.VISIBLE
+        raceBox.visibility = if (racePage) View.VISIBLE else View.GONE
+        if (tray.visibility == View.VISIBLE) nudges.visibility = if (racePage) View.GONE else View.VISIBLE
+        buildTab.background = if (racePage) Look.glass(this, 18f) else Look.glass(this, 18f, 0x40FF3D7F, Look.HOT)
+        raceTab.background = if (racePage) Look.glass(this, 18f, 0x40FF3D7F, Look.HOT) else Look.glass(this, 18f)
+        refreshCounter(); overlay.postInvalidate()
+    }
     private lateinit var results: LinearLayout
     private val familyButtons = HashMap<Piece, MarbleButton>()
     private val ui = Handler(Looper.getMainLooper())
@@ -157,7 +177,7 @@ class BuildActivity : Activity(), GLSurfaceView.Renderer {
     private fun stepFocus(on: Boolean) = ui.post {
         for (v in listOf<View>(tray, nudges, topRow, counter)) v.visibility = if (on) View.GONE else View.VISIBLE
         snapBtn.visibility = if (on) View.VISIBLE else View.GONE
-        if (!on) refreshCounter()
+        if (!on) paintPage()
     }
     private lateinit var snapBtn: TextView
     private fun showPanel(title: String, sub: String, vararg btns: Pair<String, () -> Unit>) = ui.post {
@@ -167,7 +187,7 @@ class BuildActivity : Activity(), GLSurfaceView.Renderer {
             LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply { topMargin = Look.dpi(this@BuildActivity, 10f) })
         panel.visibility = View.VISIBLE
     }
-    private fun closePanel(restore: Boolean = true) = ui.post { panel.visibility = View.GONE; if (restore) for (v in hiddenViews) if (v !== bubble) v.visibility = View.VISIBLE; hiddenViews = emptyList() }
+    private fun closePanel(restore: Boolean = true) = ui.post { panel.visibility = View.GONE; if (restore) for (v in hiddenViews) if (v !== bubble) v.visibility = View.VISIBLE; hiddenViews = emptyList(); paintPage() }
 
     /** Step 1 of a new track: what this place has to remember the room by */
     private fun teachRoom() {
@@ -356,7 +376,7 @@ class BuildActivity : Activity(), GLSurfaceView.Renderer {
         if (spots.isEmpty()) { say(if (es) "WALT  Todavía no hay pista que guardar." else "WALT  There's no track to save yet."); return }
         val box = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL; setPadding(Look.dpi(context, 20f), Look.dpi(context, 8f), Look.dpi(context, 20f), 0) }
         val venue = android.widget.EditText(this).apply { hint = if (es) "Lugar (bar o restaurante)" else "Place (bar or restaurant)"; setText(Prefs.lastVenue(this@BuildActivity)) }
-        val name = android.widget.EditText(this).apply { hint = if (es) "Nombre de la pista" else "Track name"; setText((if (es) "Pista " else "Track ") + (Tracks.all(this@BuildActivity).count { it.venue == Prefs.lastVenue(this@BuildActivity) } + 1)) }
+        val name = android.widget.EditText(this).apply { hint = if (es) "Nombre de la pista" else "Track name"; setText(Tracks.defaultName(this@BuildActivity, Prefs.lastVenue(this@BuildActivity), theme, es)); setSelectAllOnFocus(true) }
         box.addView(venue); box.addView(name)
         android.app.AlertDialog.Builder(this)
             .setTitle(if (es) "Guardar esta pista" else "Save this track")
@@ -395,7 +415,8 @@ class BuildActivity : Activity(), GLSurfaceView.Renderer {
     private fun beginMark(v: String, n: String) {
         savingRef = "place"
         // saving from the results card (founder 12-02: "couldn't go beyond that"): the 📸 button lives in the tray, so back to building
-        if (mode == Mode.DONE) { results.visibility = View.GONE; mode = Mode.BUILD; tray.visibility = View.VISIBLE; nudges.visibility = View.VISIBLE; refreshCounter() }
+        if (mode == Mode.DONE) { results.visibility = View.GONE; mode = Mode.BUILD; tray.visibility = View.VISIBLE }
+        racePage = false; paintPage()
         markFor = v to n; markMode = true
         setBtn.text = if (es) "📸 Tomarla" else "📸 Take it"
         say(if (es) "WALT  Llena el cuadro con algo plano y con mucho detalle, a un metro o dos, y toca 📸." else "WALT  Fill the square with something flat and detailed, a metre or two away, and tap 📸.")
@@ -531,7 +552,7 @@ class BuildActivity : Activity(), GLSurfaceView.Renderer {
         root.addView(overlay)
         val m = Look.dpi(this, 16f)
 
-        counter = Look.text(this, "", 13f).apply { background = Look.glass(this@BuildActivity, 14f); setPadding(Look.dpi(context, 12f), Look.dpi(context, 8f), Look.dpi(context, 12f), Look.dpi(context, 8f)) }
+        counter = Look.text(this, "", 13f).apply { maxLines = 1; ellipsize = android.text.TextUtils.TruncateAt.END; background = Look.glass(this@BuildActivity, 14f); setPadding(Look.dpi(context, 12f), Look.dpi(context, 8f), Look.dpi(context, 12f), Look.dpi(context, 8f)) }
         root.addView(counter, FrameLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT, Gravity.TOP or Gravity.START).apply { setMargins(m, Look.dpi(this@BuildActivity, 100f), m, 0) })
         val help = Look.button(this, "?") { Tutorial.show(this, root) }.apply { minHeight = 0; setPadding(Look.dpi(context, 16f), Look.dpi(context, 8f), Look.dpi(context, 16f), Look.dpi(context, 8f)) }
         saveBtn = Look.button(this, if (Prefs.spanish(this)) "💾 Guardar" else "💾 Save") { askSave() }.apply { minHeight = 0; textSize = 14f; setPadding(Look.dpi(context, 14f), Look.dpi(context, 8f), Look.dpi(context, 14f), Look.dpi(context, 8f)) }
@@ -569,18 +590,24 @@ class BuildActivity : Activity(), GLSurfaceView.Renderer {
         nudges.addView(modeBtn, LinearLayout.LayoutParams(Look.dpi(this, 68f), ViewGroup.LayoutParams.WRAP_CONTENT))
         nudges.addView(upBtn, LinearLayout.LayoutParams(Look.dpi(this, 68f), ViewGroup.LayoutParams.WRAP_CONTENT).apply { topMargin = Look.dpi(this@BuildActivity, 8f) })
         nudges.addView(downBtn, LinearLayout.LayoutParams(Look.dpi(this, 68f), ViewGroup.LayoutParams.WRAP_CONTENT).apply { topMargin = Look.dpi(this@BuildActivity, 8f) })
-        // a grabbed piece: keep it where it is, remove it, or stop moving it
-        keepBtn = nb("✓") { keepSelected() }.apply { textSize = 16f }
-        removeBtn = nb("✕") { removeSelected() }.apply { textSize = 16f; setTextColor(Look.WARN) }
-        cancelBtn = nb("↩") { cancelMove() }.apply { textSize = 16f }
-        for ((b, top) in listOf(keepBtn to 24f, removeBtn to 8f, cancelBtn to 8f)) nudges.addView(b, LinearLayout.LayoutParams(Look.dpi(this, 68f), ViewGroup.LayoutParams.WRAP_CONTENT).apply { topMargin = Look.dpi(this@BuildActivity, top) })
-        root.addView(nudges, FrameLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT, Gravity.END or Gravity.CENTER_VERTICAL).apply { marginEnd = m; bottomMargin = Look.dpi(this@BuildActivity, 150f) })
+        // a grabbed piece: keep it where it is, remove it, or stop moving it; these take the pieces' place in the tray
+        keepBtn = Look.button(this, if (es) "✓ Dejarla" else "✓ Keep") { keepSelected() }.apply { textSize = 14f }
+        removeBtn = Look.button(this, if (es) "✕ Quitarla" else "✕ Remove") { removeSelected() }.apply { textSize = 14f; setTextColor(Look.WARN) }
+        cancelBtn = Look.button(this, if (es) "↩ Cancelar" else "↩ Cancel") { cancelMove() }.apply { textSize = 14f }
 
-        // the bottom tray
-        tray = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL; setPadding(m, m / 2, m, Look.dpi(context, 24f)); setBackgroundColor(0x00000000) }
-        tray.background = android.graphics.drawable.GradientDrawable(android.graphics.drawable.GradientDrawable.Orientation.TOP_BOTTOM, intArrayOf(0x000A0C12, 0xC00A0C12.toInt()))
+        // ---- the bottom (founder 12-03, route 3: "so messy" → two pages, Build and Race, with a switch between them).
+        // One column from the bottom up: the tabs, the page's own tray, and on Build the Turn/Lift/Size arrows above it.
+        // Nothing floats over the middle any more, so nothing can cover anything.
+        bottom = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
+        bottom.addView(nudges, LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply { gravity = Gravity.END; marginEnd = m; bottomMargin = Look.dpi(this@BuildActivity, 12f) })
+        tray = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL; setPadding(m, m / 2, m, Look.dpi(context, 16f)) }
+        tray.background = android.graphics.drawable.GradientDrawable(android.graphics.drawable.GradientDrawable.Orientation.TOP_BOTTOM, intArrayOf(0x000A0C12, 0xD00A0C12.toInt()))
+        buildBox = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
+        raceBox = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL; visibility = View.GONE }
+        tray.addView(buildBox, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT))
+        tray.addView(raceBox, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT))
         picked = Look.text(this, "", 13f)
-        tray.addView(picked)
+        buildBox.addView(picked)
         val fams = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL }
         val order = listOf(Piece.START to 0xFF8A5A2B.toInt(), Piece.MOTOR to 0xFFB87333.toInt(), Piece.PORTAL_IN to 0xFF8A2BE2.toInt(), Piece.LAUNCHER to 0xFFFF4B2B.toInt(),
             Piece.WATERFALL to 0xFF20C7E0.toInt(), Piece.ORBIT to 0xFFF2C230.toInt(), Piece.MAGIC to 0xFFFF5FA2.toInt(), Piece.FINISH to 0xFFC0C6CC.toInt())
@@ -594,18 +621,30 @@ class BuildActivity : Activity(), GLSurfaceView.Renderer {
             familyButtons[p] = mb
             fams.addView(mb, LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply { marginEnd = Look.dpi(this@BuildActivity, 4f) })
         }
-        tray.addView(HorizontalScrollView(this).apply { isHorizontalScrollBarEnabled = false; addView(fams) }, lp(top = 8f))
-        testBtn = Look.button(this, "Test roll") { testRoll() }
-        setBtn = Look.button(this, "Set it", main = true) { setRequest = true }
-        raceBtn = Look.button(this, "Race!") { startRace() }
+        piecesRow = HorizontalScrollView(this).apply { isHorizontalScrollBarEnabled = false; addView(fams) }
+        buildBox.addView(piecesRow, lp(top = 8f))
+        moveRow = Look.row(this, 10f, removeBtn, cancelBtn, keepBtn).apply { visibility = View.GONE }
+        buildBox.addView(moveRow, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply { topMargin = Look.dpi(this@BuildActivity, 10f) })
+        testBtn = Look.button(this, if (es) "Probar" else "Test roll") { testRoll() }
+        setBtn = Look.button(this, "Set it", main = true) { setRequest = true }.apply { textSize = 20f }
+        raceBtn = Look.button(this, if (es) "¡Arranquen!" else "Race!", main = true) { startRace() }.apply { textSize = 20f }
+        buildBox.addView(setBtn, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, Look.dpi(this, 60f)).apply { topMargin = Look.dpi(this@BuildActivity, 12f) })
+        raceInfo = Look.text(this, "", 13f)
+        raceBox.addView(raceInfo)
         // one button for the loop and its laps, one for the kind of race (founder 2026-11-16: fewer buttons)
         loopCycle = CycleButton(this, if (es) "Pista" else "Track", listOf("➝" to (if (es) "Abierta" else "Open"), "🔁" to (if (es) "1 vuelta" else "1 lap"), "🔁" to (if (es) "2 vueltas" else "2 laps"), "🔁" to (if (es) "3 vueltas" else "3 laps")),
             if (loop) laps else 0, 0xFFF2C230.toInt()) { i -> pickLoop(i) }
         val kinds = listOf(Marble.Kind.MIXED to ("🎲" to (if (es) "Mixta" else "Mixed")), Marble.Kind.LIGHT to ("🪶" to (if (es) "Ligeros" else "Lights")), Marble.Kind.HEAVY to ("🪨" to (if (es) "Pesados" else "Heavies")), Marble.Kind.WONKY to ("🥚" to (if (es) "Chuecos" else "Wonkies")))
         kindCycle = CycleButton(this, if (es) "Carrera" else "Race", kinds.map { it.second }, kind.ordinal) { i -> kind = kinds[i].first; music.tick(); Diary.note(this, "RACE KIND ${kind}"); true }
-        tray.addView(Look.row(this, 10f, kindCycle, loopCycle), LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply { topMargin = Look.dpi(this@BuildActivity, 10f) })
-        tray.addView(Look.row(this, 12f, testBtn, setBtn, raceBtn), lp(top = 16f))
-        root.addView(tray, FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT, Gravity.BOTTOM))
+        raceBox.addView(Look.row(this, 10f, kindCycle, loopCycle), LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply { topMargin = Look.dpi(this@BuildActivity, 10f) })
+        testBtn.minHeight = Look.dpi(this, 60f); raceBtn.minHeight = Look.dpi(this, 60f)
+        raceBox.addView(Look.row(this, 12f, testBtn, raceBtn).also { (raceBtn.layoutParams as? LinearLayout.LayoutParams)?.weight = 2f }, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply { topMargin = Look.dpi(this@BuildActivity, 12f) })
+        // the switch between the two pages, always in the same place at the very bottom
+        buildTab = Look.button(this, if (es) "🔨 Construir" else "🔨 Build") { setPage(false) }.apply { textSize = 15f }
+        raceTab = Look.button(this, if (es) "🏁 Carrera" else "🏁 Race") { setPage(true) }.apply { textSize = 15f }
+        tray.addView(Look.row(this, 10f, buildTab, raceTab), LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply { topMargin = Look.dpi(this@BuildActivity, 16f) })
+        bottom.addView(tray, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT))
+        root.addView(bottom, FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT, Gravity.BOTTOM))
 
         results = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL; background = Look.glass(this@BuildActivity, 20f, Look.PANEL, Look.RIM); setPadding(m, m, m, m); visibility = View.GONE }
         root.addView(results, FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT, Gravity.CENTER).apply { setMargins(m, 0, m, 0) })
@@ -618,7 +657,7 @@ class BuildActivity : Activity(), GLSurfaceView.Renderer {
         setContentView(root)
         choose(Piece.START)
         paintLaps(); paintKinds()
-        refreshCounter()
+        paintPage()
         if (!Prefs.tutorialSeen(this)) ui.postDelayed({ Tutorial.show(this, root) }, 600)
     }
     private fun lp(top: Float = 0f) = LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply { topMargin = Look.dpi(this@BuildActivity, top) }
@@ -628,7 +667,7 @@ class BuildActivity : Activity(), GLSurfaceView.Renderer {
         yawNudge = 0f; heightNudge = 0f; if (replacing < 0) scaleNudge = trackSize()
         val moving = replacing >= 0
         keepBtn.visibility = if (moving && spots.getOrNull(replacing)?.drifted == true) View.VISIBLE else View.GONE
-        removeBtn.visibility = if (moving) View.VISIBLE else View.GONE; cancelBtn.visibility = if (moving) View.VISIBLE else View.GONE
+        moveRow.visibility = if (moving) View.VISIBLE else View.GONE; piecesRow.visibility = if (moving) View.GONE else View.VISIBLE
         for ((k, b) in familyButtons) b.on = k == p || (p == Piece.PORTAL_OUT && k == Piece.PORTAL_IN)
         val tip = when (p) {
             Piece.START -> if (es) "Arranque · aquí salen las diez canicas" else "starts the race · the ten marbles roll out here"
@@ -639,7 +678,7 @@ class BuildActivity : Activity(), GLSurfaceView.Renderer {
             Piece.WATERFALL -> if (es) "junta al grupo · mejor: Pesado" else "merges the pack · best: Heavy"
             else -> (if (es) "mejor: " else "best: ") + (p.best?.let { if (es) it.es else it.en } ?: (if (es) "cualquiera" else "anyone"))
         }
-        picked.text = (if (moving) (if (es) "Moviendo la ${replacing + 1} › apunta a su nuevo lugar y toca Set it" else "Moving ${replacing + 1} › point at its new place, tap Set it") + " · ✓ keep · ✕ remove · ↩ cancel"
+        picked.text = (if (moving) (if (es) "Moviendo la ${replacing + 1} › apunta a su nuevo lugar y toca Set it" else "Moving ${replacing + 1} › point at its new place, tap Set it")
             else "${p.family(es)} › " + theme.piece(p, es) + " · " + tip) + sizeNote()
     }
 
@@ -710,6 +749,7 @@ class BuildActivity : Activity(), GLSurfaceView.Renderer {
     private fun cancelMove() { replacing = -1; choose(family); refreshCounter() }
     private fun select(i: Int) {
         if (mode != Mode.BUILD || i !in spots.indices) return
+        if (racePage) setPage(false)   // tapping a piece always means building
         replacing = i; scaleNudge = trackSize()
         choose(spots[i].placed.piece)
         music.tick()
@@ -729,6 +769,11 @@ class BuildActivity : Activity(), GLSurfaceView.Renderer {
         if (nowMs - (markerAt["place"] ?: 0L) < 3000) counter.text = counter.text.toString() + (if (es) " · marca ✓" else " · mark ✓")
         if (nowMs - (markerAt["card"] ?: 0L) < 3000) counter.text = counter.text.toString() + (if (es) " · tarjeta ✓" else " · card ✓")
         raceBtn.alpha = if (ready) 1f else 0.45f
+        if (::raceInfo.isInitialized) raceInfo.text = when {
+            spots.isEmpty() -> if (es) "Todavía no hay pista: en 🔨 Construir, pon la línea de salida." else "No track yet: on 🔨 Build, set the start line."
+            !ready -> (if (es) "Aún no está lista: " else "Not ready yet: ") + (r?.problems?.firstOrNull() ?: (if (es) "cierra la vuelta o pon la campana." else "close the loop or place the bell."))
+            else -> (if (es) "${spots.size} piezas · %.1f m · lista para correr" else "${spots.size} pieces · %.1f m · ready to race").format(len)
+        }
         testBtn.alpha = if ((r?.px?.size ?: 0) > 2) 1f else 0.45f
     }
 
@@ -921,7 +966,7 @@ class BuildActivity : Activity(), GLSurfaceView.Renderer {
                     val r = pairRef(a, b); placeAll(pl, r); roomPic = true; roomImg = "place"; twoPics = true; picRef = r
                     lookDist = (maxOf(pl.markerWidth, pl.markerWidth2) * 3.5f).coerceIn(0.4f, 2.5f); startSettle()
                 } } else if (!loadByStart && pl.ref != "start") { val at = markerAt[pl.ref] ?: 0L; if (at > loadStartedAt) markerPose[pl.ref]?.let { placeAll(pl, it); if (pl.ref == "place" || pl.ref == "card") { roomPic = true; roomImg = pl.ref; picRef = upright(it); lookDist = if (pl.ref == "card") 0.6f else (pl.markerWidth * 3.5f).coerceIn(0.4f, 2.5f) } } } }
-            if (mode == Mode.BUILD) aim(frame, cam)
+            if (mode == Mode.BUILD && !racePage) aim(frame, cam)
             if (setRequest) { setRequest = false; val pl = pendingLoad; if (markMode) { captureRequest = true } else if (pl != null && (loadByStart || pl.ref == "start")) aimPlaced?.let { a -> placeAll(pl, startRefFrom(pl, a)) } else setPiece() }
             val now = System.currentTimeMillis()
             if (routeDirty && now - lastRouteBuild > 400) { routeDirty = false; lastRouteBuild = now; rebuildRoute() }
@@ -935,7 +980,7 @@ class BuildActivity : Activity(), GLSurfaceView.Renderer {
             }
             if (r != null) { stage.drawConnectors(view, proj, preview = mode == Mode.BUILD || mode == Mode.TEST); stage.drawFloaters(view, proj, now / 1000f); stage.drawSpectacle(view, proj, now / 1000f, if (mode == Mode.RACE) race else null, (now - raceT0) / 1000f) }
             stage.gateUp = if (mode == Mode.RACE) ((now - raceT0) / 800f).coerceIn(0f, 1f) else if (mode == Mode.DONE) 1f else 0f
-            if (mode == Mode.BUILD) {
+            if (mode == Mode.BUILD && !racePage) {
                 for (sp in spots) stage.drawPorts(sp.placed, view, proj)
                 val pl = pendingLoad
                 if (pl != null && (loadByStart || pl.ref == "start")) aimPlaced?.let { a -> val ref = startRefFrom(pl, a); for (rp in pl.pieces) stage.drawPiece(ghostOf(pl, rp, ref), view, proj, ghost = true) }
@@ -1017,7 +1062,7 @@ class BuildActivity : Activity(), GLSurfaceView.Renderer {
                 idx >= 0 -> choose(family)
                 else -> choose(nextFamily())
             }
-            if (idx < 0 && !loop && !loopHinted && spots.size >= 4) { loopHinted = true; ui.postDelayed({ say(if (es) "CHUY  ¿Quieres vueltas? Toca el botón Pista: abierta, 1, 2 o 3 vueltas." else "CHUY  Want laps? Tap the Track button: open, 1, 2 or 3 laps."); loopCycle.animate().scaleX(1.04f).scaleY(1.04f).setDuration(220).withEndAction { loopCycle.animate().scaleX(1f).scaleY(1f).setDuration(220).start() }.start() }, 2500) }
+            if (idx < 0 && !loop && !loopHinted && spots.size >= 4) { loopHinted = true; ui.postDelayed({ say(if (es) "CHUY  ¿Quieres vueltas? En 🏁 Carrera, el botón Pista: abierta, 1, 2 o 3 vueltas." else "CHUY  Want laps? On 🏁 Race, the Track button: open, 1, 2 or 3 laps."); raceTab.animate().scaleX(1.06f).scaleY(1.06f).setDuration(220).withEndAction { raceTab.animate().scaleX(1f).scaleY(1f).setDuration(220).start() }.start() }, 2500) }
             refreshCounter()
         }
     }
@@ -1084,7 +1129,11 @@ class BuildActivity : Activity(), GLSurfaceView.Renderer {
         val blinking = spots.withIndex().filter { it.value.drifted }.map { it.index + 1 }
         if (blinking.isNotEmpty() && System.currentTimeMillis() > raceAnywayUntil) {
             raceAnywayUntil = System.currentTimeMillis() + 5000
-            say(if (es) "WALT  ${blinking.joinToString()} parpadea. Tócala para moverla o conservarla, o toca Race! otra vez para correr así." else "WALT  ${blinking.joinToString()} is blinking. Tap it to move or keep it, or tap Race! again to race anyway.")
+            // founder 12-03: "1, 2, 3, 4, 5, 6, 7, 8, 9 is blinking" read like a robot; say it the way a person would
+            val which = when { blinking.size == spots.size -> if (es) "Todas las piezas parpadean" else "All the pieces are blinking"
+                blinking.size == 1 -> if (es) "La pieza ${blinking[0]} parpadea" else "Piece ${blinking[0]} is blinking"
+                else -> if (es) "Las piezas ${blinking.dropLast(1).joinToString()} y ${blinking.last()} parpadean" else "Pieces ${blinking.dropLast(1).joinToString()} and ${blinking.last()} are blinking" }
+            say(if (es) "WALT  $which: Google AR perdió su lugar. Toca una en 🔨 Construir para moverla, o toca otra vez para correr así." else "WALT  $which: Google AR lost their spot. Tap one on 🔨 Build to move it, or tap again to race anyway.")
             Diary.note(this, "RACE tapped with blinking pieces $blinking"); return
         }
         replacing = -1
@@ -1162,7 +1211,7 @@ class BuildActivity : Activity(), GLSurfaceView.Renderer {
             results.addView(row, lp(top = if (k == 0) 12f else 4f))
         }
         val again = Look.button(this, if (es) "Otra carrera" else "Race again", main = true) { results.visibility = View.GONE; mode = Mode.BUILD; tray.visibility = View.VISIBLE; startRace() }
-        val edit = Look.button(this, if (es) "Cambiar pista" else "Change the track") { results.visibility = View.GONE; mode = Mode.BUILD; tray.visibility = View.VISIBLE; nudges.visibility = View.VISIBLE; refreshCounter() }
+        val edit = Look.button(this, if (es) "Cambiar pista" else "Change the track") { results.visibility = View.GONE; mode = Mode.BUILD; tray.visibility = View.VISIBLE; setPage(false) }
         results.addView(Look.row(this, 12f, edit, again), lp(top = 16f))
         results.visibility = View.VISIBLE; results.alpha = 0f; results.scaleX = 0.96f; results.scaleY = 0.96f
         results.animate().alpha(1f).scaleX(1f).scaleY(1f).setDuration(220).start()
@@ -1213,7 +1262,7 @@ class BuildActivity : Activity(), GLSurfaceView.Renderer {
             val r = Look.dp(context, 13f)
             tp.textSize = Look.dp(context, 13f)
             // the aim dot
-            if (mode == Mode.BUILD) { p.style = Paint.Style.STROKE; p.strokeWidth = Look.dp(context, 2f); p.color = Color.WHITE; c.drawCircle(width / 2f, height * 0.46f, Look.dp(context, 8f), p) }
+            if (mode == Mode.BUILD && !racePage) { p.style = Paint.Style.STROKE; p.strokeWidth = Look.dp(context, 2f); p.color = Color.WHITE; c.drawCircle(width / 2f, height * 0.46f, Look.dp(context, 8f), p) }
             if (markMode) { p.style = Paint.Style.STROKE; p.strokeWidth = Look.dp(context, 3f); p.color = Look.GHOST; val sq = minOf(width, height) * 0.6f; c.drawRect(width / 2f - sq / 2, height * 0.46f - sq / 2, width / 2f + sq / 2, height * 0.46f + sq / 2, p) }
             p.style = Paint.Style.FILL
             for (l in labels) {

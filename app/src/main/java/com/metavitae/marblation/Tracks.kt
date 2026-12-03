@@ -49,6 +49,23 @@ object Tracks {
         } catch (e: Exception) { null }
     }.sortedWith(compareBy<Saved> { it.venue.lowercase() }.thenByDescending { it.at })
 
+    /** A new track's name (founder 12-03: "named after the selected theme besides the date"): "Canada Day · 3 Dec",
+     *  then "Canada Day · 3 Dec (2)" for a second one the same day in the same place. The player can type over it. */
+    fun defaultName(c: Context, venue: String, theme: com.metavitae.marblation.engine.Theme, es: Boolean): String {
+        val base = theme.title(es) + " · " + dateText(System.currentTimeMillis(), es)
+        val taken = all(c).filter { it.venue == venue }.map { it.name }.toSet()
+        if (base !in taken) return base
+        var k = 2; while ("$base ($k)" in taken) k++
+        return "$base ($k)"
+    }
+    fun dateText(at: Long, es: Boolean): String = java.text.SimpleDateFormat("d MMM", if (es) java.util.Locale("es", "MX") else java.util.Locale.UK).format(java.util.Date(at)).replace(".", "")
+    /** How a saved track reads in the list: its name, then its theme and date when the name doesn't already say them. */
+    fun label(t: Saved, es: Boolean): String {
+        val theme = t.theme.title(es); val date = dateText(t.at, es)
+        val extra = listOfNotNull(theme.takeIf { !t.name.contains(it) }, date.takeIf { !t.name.contains(it) })
+        return t.name + (if (extra.isEmpty()) "" else " · " + extra.joinToString(" · "))
+    }
+
     fun find(c: Context, venue: String, name: String) = all(c).firstOrNull { it.venue == venue && it.name == name }
 
     /** A piece's pose in the room: its position, turned about the vertical by its yaw. */
