@@ -141,8 +141,16 @@ class BuildActivity : Activity(), GLSurfaceView.Renderer {
     // ---- one clean panel over the camera; everything else hides until it closes (founder 12-02: "Screen over screens. No logic of events.")
     private lateinit var panel: LinearLayout; private lateinit var panelTitle: TextView; private lateinit var panelSub: TextView; private lateinit var panelBtns: LinearLayout
     private var hiddenViews: List<View> = emptyList()
+    private lateinit var topRow: LinearLayout
+    /** while photographing the room's picture: only the square, 📸 and "Other choice" (founder 12-02: "Screen over screens") */
+    private fun stepFocus(on: Boolean) = ui.post {
+        for (v in listOf<View>(tray, nudges, topRow, counter)) v.visibility = if (on) View.GONE else View.VISIBLE
+        snapBtn.visibility = if (on) View.VISIBLE else View.GONE
+        if (!on) refreshCounter()
+    }
+    private lateinit var snapBtn: TextView
     private fun showPanel(title: String, sub: String, vararg btns: Pair<String, () -> Unit>) = ui.post {
-        if (panel.visibility != View.VISIBLE) { hiddenViews = listOf<View>(tray, nudges, results, fallbackBtn, roomBtn, bubble).filter { it.visibility == View.VISIBLE }; for (v in hiddenViews) v.visibility = View.GONE }
+        if (panel.visibility != View.VISIBLE) { hiddenViews = listOf<View>(tray, nudges, results, fallbackBtn, roomBtn, bubble, topRow, counter, overlay, snapBtn).filter { it.visibility == View.VISIBLE }; for (v in hiddenViews) v.visibility = View.GONE }
         panelTitle.text = title; panelSub.text = sub; panelBtns.removeAllViews()
         for ((k, bt) in btns.withIndex()) panelBtns.addView(Look.button(this, bt.first, main = k == 0) { bt.second() }.apply { textSize = 15f },
             LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply { topMargin = Look.dpi(this@BuildActivity, 10f) })
@@ -152,7 +160,7 @@ class BuildActivity : Activity(), GLSurfaceView.Renderer {
 
     /** Step 1 of a new track: what this place has to remember the room by */
     private fun teachRoom() {
-        teachStep = true; teaching = false; markMode = false; setBtn.text = "Set it"; showRoomBtn(null); overlay.postInvalidate()
+        teachStep = true; teaching = false; markMode = false; setBtn.text = "Set it"; showRoomBtn(null); stepFocus(false); overlay.postInvalidate()
         Diary.note(this, "ROOM step shown")
         showPanel(if (es) "Paso 1 · cómo recordar este cuarto" else "Step 1 · how to remember this room",
             if (es) "Si sales de la app, el teléfono pierde el cuarto. Elige lo que tiene este lugar: con una mirada, la pista regresa." else "If you leave the app, the phone loses the room. Pick what this place has: one look at it brings the track back.",
@@ -161,14 +169,13 @@ class BuildActivity : Activity(), GLSurfaceView.Renderer {
             (if (es) "No hay nada: saltar" else "Nothing here: skip") to { closePanel(); teachStep = false; Diary.note(this, "ROOM skipped"); say(if (es) "WALT  Sin imagen: si sales de la app, se pierde la pista. Empieza con la línea de salida." else "WALT  No picture: leaving the app loses the track. Start with the start line.") })
     }
     private fun photoStep() {
-        teachImg = "place"; markMode = true
-        setBtn.text = if (es) "📸 Recordar esta imagen" else "📸 Remember this picture"
+        teachImg = "place"; markMode = true; stepFocus(true)
         say(if (es) "WALT  Llena el cuadro con algo plano y con detalle (cuadro, póster, menú, letrero) y toca 📸." else "WALT  Fill the square with something flat and detailed (a painting, poster, menu, sign) and tap 📸.")
         showRoomBtn(if (es) "← Otra opción" else "← Other choice") { teachRoom() }
         overlay.postInvalidate(); Diary.note(this, "ROOM photo chosen")
     }
     private fun cardStep() {
-        teachImg = "card"; teaching = true; teachAt = System.currentTimeMillis(); picSeen = 0
+        teachImg = "card"; teaching = true; teachAt = System.currentTimeMillis(); picSeen = 0; stepFocus(true); snapBtn.post { snapBtn.visibility = View.GONE }
         say(if (es) "WALT  Apunta a la tarjeta de Marblation un momento, sin moverte, hasta que diga recordada." else "WALT  Point at the Marblation card a moment, holding still, until it says remembered.")
         showRoomBtn(if (es) "← Otra opción" else "← Other choice") { teachRoom() }
         Diary.note(this, "ROOM card chosen")
@@ -417,11 +424,11 @@ class BuildActivity : Activity(), GLSurfaceView.Renderer {
         val m = Look.dpi(this, 16f)
 
         counter = Look.text(this, "", 13f).apply { background = Look.glass(this@BuildActivity, 14f); setPadding(Look.dpi(context, 12f), Look.dpi(context, 8f), Look.dpi(context, 12f), Look.dpi(context, 8f)) }
-        root.addView(counter, FrameLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT, Gravity.TOP or Gravity.START).apply { setMargins(m, Look.dpi(this@BuildActivity, 40f), m, 0) })
+        root.addView(counter, FrameLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT, Gravity.TOP or Gravity.START).apply { setMargins(m, Look.dpi(this@BuildActivity, 100f), m, 0) })
         val help = Look.button(this, "?") { Tutorial.show(this, root) }.apply { minHeight = 0; setPadding(Look.dpi(context, 16f), Look.dpi(context, 8f), Look.dpi(context, 16f), Look.dpi(context, 8f)) }
         saveBtn = Look.button(this, if (Prefs.spanish(this)) "💾 Guardar" else "💾 Save") { askSave() }.apply { minHeight = 0; textSize = 14f; setPadding(Look.dpi(context, 14f), Look.dpi(context, 8f), Look.dpi(context, 14f), Look.dpi(context, 8f)) }
         voiceBtn = Look.button(this, if (Prefs.voices(this)) "🔊" else "🔇") { toggleVoices() }.apply { minHeight = 0; textSize = 15f; setPadding(Look.dpi(context, 14f), Look.dpi(context, 8f), Look.dpi(context, 14f), Look.dpi(context, 8f)); contentDescription = "Commentators on or off" }
-        val topRow = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL }
+        topRow = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL }
         for ((k, b) in listOf(voiceBtn, saveBtn, help).withIndex()) topRow.addView(b, LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, Look.dpi(this, 48f)).apply { if (k > 0) marginStart = Look.dpi(this@BuildActivity, 8f) })
         root.addView(topRow, FrameLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT, Gravity.TOP or Gravity.END).apply { setMargins(m, Look.dpi(this@BuildActivity, 40f), m, 0) })
         fallbackBtn = Look.button(this, if (Prefs.spanish(this)) "Sin marca: ponla desde la salida" else "No mark? Lay it from the start line") { loadByStart = true; fallbackBtn.visibility = View.GONE; choose(Piece.START); say(if (es) "WALT  Apunta adonde estaba la línea de salida y toca Set it." else "WALT  Point where the start line was and tap Set it.") }.apply { textSize = 14f; visibility = View.GONE }
@@ -495,6 +502,8 @@ class BuildActivity : Activity(), GLSurfaceView.Renderer {
         results = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL; background = Look.glass(this@BuildActivity, 20f, Look.PANEL, Look.RIM); setPadding(m, m, m, m); visibility = View.GONE }
         root.addView(results, FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT, Gravity.CENTER).apply { setMargins(m, 0, m, 0) })
 
+        snapBtn = Look.button(this, if (es) "📸 Recordar esta imagen" else "📸 Remember this picture", main = true) { setRequest = true }.apply { textSize = 18f; visibility = View.GONE }
+        root.addView(snapBtn, FrameLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT, Gravity.BOTTOM or Gravity.CENTER_HORIZONTAL).apply { bottomMargin = Look.dpi(this@BuildActivity, 72f) })
         // the one clean panel (room step, welcome back) sits over everything
         val pm = Look.dpi(this, 16f)
         root.addView(panel, FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT, Gravity.CENTER).apply { setMargins(pm, 0, pm, 0) })
@@ -759,7 +768,7 @@ class BuildActivity : Activity(), GLSurfaceView.Renderer {
                 if (teaching && (markerAt[watch] ?: 0L) > teachAt) {
                     teaching = false; teachStep = false; roomPic = true; roomImg = teachImg; picRef = upright(pp); if (roomImg == "card") lookDist = 0.6f
                     Diary.note(this, "ROOM ${roomImg} learned in %.1f s (look again from about %.1f m)".format((System.currentTimeMillis() - teachAt) / 1000f, lookDist))
-                    showRoomBtn(null)
+                    showRoomBtn(null); stepFocus(false)
                     ui.post { setBtn.text = "Set it"; overlay.postInvalidate(); music.set(); say(if (es) "CHUY  ¡Recordada ✓! Para traer la pista de vuelta, mírala a unos ${distText(lookDist)}. Ahora, la línea de salida." else "CHUY  Remembered ✓! To bring the track back, look at it from about ${distText(lookDist)}. Now, the start line.") }
                 } else if (relocating && (markerAt[watch] ?: 0L) > relocFrom) relocated(pp)
                 else if (roomPic && !relocating) picRef = upright(pp)
