@@ -83,8 +83,9 @@ class NightlifeDoor(ctx: Context, val game: String, private val log: (String) ->
             val code = c.responseCode
             val text = try { (if (code < 400) c.inputStream else c.errorStream)?.use { it.readBytes().toString(Charsets.UTF_8) } ?: "" } catch (_: Exception) { "" }
             c.disconnect(); code to text
-        } catch (e: Exception) { null }
+        } catch (e: Exception) { lastError = "${e.javaClass.simpleName}: ${e.message?.take(80)}"; null }
     }
+    @Volatile var lastError = ""; private set
 
     /** POST, repeated every 0.4 s (and while Nightlife is not yet heard) until a 200, for up to [forMs]. Off the main thread. */
     fun send(path: String, json: String, forMs: Long = 30_000) {
@@ -98,7 +99,7 @@ class NightlifeDoor(ctx: Context, val game: String, private val log: (String) ->
                 if (r?.first == 200) { log("NIGHTLIFE $path sent (try $tries): ${json.take(140)}"); return@Thread }
                 Thread.sleep(400)
             }
-            log("NIGHTLIFE $path NOT delivered after $tries tries" + (if (base == null) " (Nightlife never heard on this wifi)" else ""))
+            log("NIGHTLIFE $path NOT delivered after $tries tries" + (if (base == null) " (Nightlife never heard on this wifi)" else " (last: $lastError)"))
         }.apply { isDaemon = true; start() }
     }
 
